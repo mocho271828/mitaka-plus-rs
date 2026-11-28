@@ -58,7 +58,11 @@ impl Projector {
         if self.closed.swap(false, Ordering::Relaxed) {
             self.open = false;
         }
-        if !self.open || !rect.is_positive() {
+        if !self.open {
+            ctx.data_mut(|d| d.remove::<egui::Pos2>(egui::Id::new(POINTER_POSITION)));
+            return;
+        }
+        if !rect.is_positive() {
             return;
         }
         // 星図を描いたレイヤーだけを複製し、メニューやスクリプト入力を投影画面に含めない。
@@ -67,9 +71,7 @@ impl Projector {
                 .map(|p| p.all_entries().cloned().collect::<Vec<_>>())
                 .unwrap_or_default()
         });
-        let pointer = ctx
-            .pointer_hover_pos()
-            .filter(|p| rect.contains(*p) && self.pointer);
+        let pointer = self.pointer;
         let id = ViewportId::from_hash_of("mitaka-projector");
         let probe = self.probe && !self.verified();
         let verified = self.verified.clone();
@@ -128,22 +130,41 @@ impl Projector {
                             entry.shape.transform(transform);
                             ui.painter().with_clip_rect(clip).add(entry.shape);
                         }
-                        if let Some(p) = pointer.map(|p| transform.mul_pos(p)) {
-                            ui.painter().circle_stroke(
-                                p,
-                                9.,
-                                egui::Stroke::new(2_f32, Color32::RED),
-                            );
-                        }
-                        if gain < 1. {
-                            ui.painter().rect_filled(
-                                destination,
-                                0.,
-                                Color32::from_black_alpha(((1. - gain) * 255.).round() as u8),
-                            );
-                        }
+                        draw_overlay(ui, destination, pointer, gain);
                     });
             },
+        );
+    }
+}
+const POINTER_POSITION: &str = "mitaka-projector-pointer";
+
+fn draw_overlay(ui: &egui::Ui, bounds: Rect, pointer: bool, gain: f32) {
+    let moved = ui.input(|i| {
+        i.events.iter().rev().find_map(|e| match e {
+            egui::Event::PointerMoved(p) if bounds.contains(*p) => Some(*p),
+            _ => None,
+        })
+    });
+    let position = ui.ctx().data_mut(|data| {
+        let id = egui::Id::new(POINTER_POSITION);
+        if let Some(p) = moved {
+            data.insert_temp(id, p);
+        }
+        data.get_temp(id).unwrap_or_else(|| bounds.center())
+    });
+    let painter = ui.painter();
+    if pointer {
+        let stroke = egui::Stroke::new(1.5_f32, Color32::YELLOW);
+        painter.circle_stroke(position, 8., stroke);
+        for delta in [egui::vec2(14., 0.), egui::vec2(0., 14.)] {
+            painter.line_segment([position - delta, position + delta], stroke);
+        }
+    }
+    if gain < 1. {
+        painter.rect_filled(
+            bounds,
+            0.,
+            Color32::from_black_alpha(((1. - gain) * 255.).round() as u8),
         );
     }
 }
@@ -174,11 +195,52 @@ fn check_capture(ctx: &Context, id: ViewportId, verified: &AtomicBool) {
 mod tests {
     use super::*;
     #[test]
-    fn letterboxes_shape_and_pointer_together() {
+    fn letterboxes_scene_in_projection() {
         let src = Rect::from_min_size(egui::pos2(4., 12.), egui::vec2(200., 100.));
         let dst = Rect::from_min_size(egui::pos2(5., 0.), egui::vec2(400., 400.));
         let t = fit(src, dst);
         assert_eq!(t.mul_pos(src.center()), dst.center());
         assert_eq!(t.mul_pos(src.min), egui::pos2(5., 100.));
+    }
+    #[test]
+    fn projector_pointer_keeps_its_own_last_position_and_fades_with_scene() {
+        let child = Context::default();
+        let destination = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.));
+        let overlay = |events| {
+            child.run(
+                egui::RawInput {
+                    screen_rect: Some(destination),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default()
+                        .show(ctx, |ui| draw_overlay(ui, destination, true, 0.));
+                },
+            )
+        };
+        let center = |out: egui::FullOutput| {
+            let circle=out.shapes.iter().position(|s| matches!(&s.shape,egui::Shape::Circle(c) if c.stroke.color == Color32::YELLOW)).unwrap();
+            assert!(out.shapes[circle+1..].iter().any(|s| matches!(&s.shape,egui::Shape::Rect(r) if r.fill==Color32::BLACK && r.rect==destination)));
+            match &out.shapes[circle].shape {
+                egui::Shape::Circle(c) => c.center,
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(center(overlay(vec![])), destination.center());
+        let corner = egui::pos2(12., 23.);
+        assert_eq!(
+            center(overlay(vec![egui::Event::PointerMoved(corner)])),
+            corner
+        );
+        let main = Context::default();
+        let _ = main.run(
+            egui::RawInput {
+                events: vec![egui::Event::PointerMoved(egui::pos2(200., 300.))],
+                ..Default::default()
+            },
+            |_| {},
+        );
+        assert_eq!(center(overlay(vec![egui::Event::PointerGone])), corner);
     }
 }
