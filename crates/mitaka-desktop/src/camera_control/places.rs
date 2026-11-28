@@ -143,6 +143,59 @@ impl App {
         self.tick_place(time.start).map_err(|e| e.to_string())?;
         Ok(true)
     }
+    pub(crate) fn check_observer_apply(&mut self) -> io::Result<()> {
+        use crate::settings_ui::ObserverInput;
+        let previous = (self.latitude, self.longitude, self.view, self.time_settings);
+        let now = Instant::now();
+        self.view = View::Horizon;
+        self.time_settings = true;
+        self.place_settings = true;
+        self.local_place(
+            "Planet.Earth.test",
+            Place {
+                body: 3,
+                lat: 55.,
+                lon: 42.,
+            },
+            Interval {
+                start: now,
+                seconds: 2.,
+                smooth: true,
+            },
+        )
+        .map_err(io::Error::other)?;
+        self.observer_input = Some(ObserverInput {
+            latitude: 20.,
+            longitude: -30.,
+            id: vec![],
+        });
+        self.apply_observer_input().map_err(io::Error::other)?;
+        for elapsed in [0.1, 2.1] {
+            self.tick_place(now + std::time::Duration::from_secs_f64(elapsed))?;
+            if (self.latitude, self.longitude, self.view) != (20., -30., View::Horizon)
+                || self.place_settings
+                || !self.time_settings
+            {
+                return Err(io::Error::other(
+                    "手動適用後に観測地点または設定画面が変化しました",
+                ));
+            }
+        }
+        for (lat, id) in [(91., vec![]), (0., b"Planet.Mars.Unknown".to_vec())] {
+            self.observer_input = Some(ObserverInput {
+                latitude: lat,
+                longitude: 0.,
+                id,
+            });
+            if self.apply_observer_input().is_ok() || (self.latitude, self.longitude) != (20., -30.)
+            {
+                return Err(io::Error::other("無効な観測地点を適用しました"));
+            }
+        }
+        self.observer_input = None;
+        (self.latitude, self.longitude, self.view, self.time_settings) = previous;
+        Ok(())
+    }
     pub(super) fn tick_place(&mut self, now: Instant) -> io::Result<()> {
         let Some(m) = self.motion.place.take() else {
             return Ok(());
