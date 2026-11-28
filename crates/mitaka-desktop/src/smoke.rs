@@ -38,6 +38,23 @@ fn check_date_limits(app: &mut App) -> io::Result<()> {
         .as_ref()
         .ok_or_else(|| io::Error::other("暦表が必要です"))?
         .date_range;
+    let offset = app.playback.offset;
+    app.playback.offset = 540;
+    let expected = 2460311.25000868;
+    if (first..=last).contains(&expected) {
+        app.apply_local_date("2024-01-02 03:00:00.75")
+            .map_err(io::Error::other)?;
+        if (app.jd - expected).abs() >= 1e-9 || app.utc != "2024-01-01 18:00:00.75" {
+            return Err(io::Error::other(
+                "固定時差で入力した小数秒が観測日時に反映されません",
+            ));
+        }
+    }
+    let before = app.jd;
+    if app.apply_local_date("2024-02-30 12:00:00").is_ok() || app.jd != before {
+        return Err(io::Error::other("不正な暦日時を受理しました"));
+    }
+    app.playback.offset = offset;
     reject_next_to(app, first, first - 1.)?;
     reject_next_to(app, last, last + 1.)?;
     app.jd_input = first.to_string();
