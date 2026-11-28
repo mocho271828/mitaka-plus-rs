@@ -52,6 +52,56 @@ waitTime(0)
     assert_eq!(output.stderr, b"error stream");
 }
 
+#[test]
+fn console_reports_values_independently_of_print_and_preserves_result_boundaries() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("console.lua");
+    for (source, expected) in [
+        ("print=nil; tostring=nil; return 42", "=> 42".into()),
+        ("return string.char(255)", "[non-UTF-8 output]".into()),
+        (
+            "return string.rep('a',9000)",
+            format!("=> {}... [truncated]", "a".repeat(8189)),
+        ),
+        (
+            "return string.rep('a',8189)",
+            format!("=> {}", "a".repeat(8189)),
+        ),
+        (
+            "return string.rep('あ',3000)",
+            format!("=> {}... [truncated]", "あ".repeat(2729)),
+        ),
+        (
+            "return nil,true,setmetatable({},{__tostring=function() return '日本' end})",
+            "=> nil\ttrue\t日本".into(),
+        ),
+    ] {
+        fs::write(&file, source).unwrap();
+        let result = Command::new(EXE)
+            .arg("--console")
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{source}");
+        assert_eq!(
+            String::from_utf8(result.stdout).unwrap(),
+            format!("{expected}\n")
+        );
+    }
+    fs::write(
+        &file,
+        "return setmetatable({},{__tostring=function() error('format failure') end})",
+    )
+    .unwrap();
+    let result = Command::new(EXE)
+        .arg("--console")
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("format failure"));
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn loads_a_native_module_against_the_helpers_lua_api() {

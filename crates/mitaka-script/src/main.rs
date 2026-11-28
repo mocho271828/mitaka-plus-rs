@@ -10,7 +10,7 @@ use std::{
     env,
     ffi::OsString,
     fs::{self, File},
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{self, ExitCode},
     thread,
@@ -87,31 +87,60 @@ fn run_script(
         })
         .set_mode(ChunkMode::Text);
     if console {
-        let values: mlua::MultiValue = chunk.eval()?;
-        if !values.is_empty() {
-            let mut text = String::from("=> ");
-            for (i, value) in values.into_iter().enumerate() {
-                if i != 0 {
-                    text.push('\t')
-                }
-                let value = value.to_string()?;
-                let mut cut = value.len().min(8192usize.saturating_sub(text.len()));
-                while !value.is_char_boundary(cut) {
-                    cut -= 1;
-                }
-                text.push_str(&value[..cut]);
-                if cut != value.len() || text.len() >= 8192 {
-                    text.push_str("... [truncated]");
-                    break;
-                }
+        // 入力がグローバル関数を書き換えても、戻り値はLua標準の文字列化で報告する。
+        let tostring: mlua::Function = lua.globals().get("tostring")?;
+        let values = chunk.eval()?;
+        if let Some(text) = console_results(tostring, values)? {
+            if let Some(host) = host {
+                host::log(host, &text)?;
+            } else {
+                writeln!(io::stdout().lock(), "{text}")?;
             }
-            let print: mlua::Function = lua.globals().get("print")?;
-            print.call::<()>(text)?;
         }
     } else {
         chunk.exec()?;
     }
     Ok(())
+}
+
+fn console_results(
+    tostring: mlua::Function,
+    values: mlua::MultiValue,
+) -> mlua::Result<Option<String>> {
+    if values.is_empty() {
+        return Ok(None);
+    }
+    let mut text = Vec::from(&b"=> "[..]);
+    let mut truncated = false;
+    for (index, value) in values.into_iter().enumerate() {
+        if text.len() == host::LOG_LIMIT {
+            truncated = true;
+            break;
+        }
+        if index > 0 {
+            text.push(b'\t');
+        }
+        let value: mlua::LuaString = tostring.call(value)?;
+        let bytes = value.as_bytes();
+        let mut count = bytes.len().min(host::LOG_LIMIT - text.len());
+        if count < bytes.len() {
+            truncated = true;
+            // UTF-8の続きバイトに当たったときは、その文字全体を省略する。
+            while count > 0 && bytes[count] & 0xc0 == 0x80 {
+                count -= 1;
+            }
+        }
+        text.extend_from_slice(&bytes[..count]);
+        if truncated {
+            break;
+        }
+    }
+    if truncated {
+        text.extend_from_slice(b"... [truncated]");
+    }
+    Ok(Some(
+        String::from_utf8(text).unwrap_or_else(|_| "[non-UTF-8 output]".into()),
+    ))
 }
 
 struct Options {
