@@ -1,4 +1,4 @@
-use super::Position;
+use super::{Action, Kind, Position};
 use crate::{chart::Chart, projection::View, App};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Stroke};
 use mitaka_core::astronomy::ObservationFrame;
@@ -59,7 +59,7 @@ impl App {
         let Some(data) = self.data.as_ref() else {
             return;
         };
-        let Some((target, focus)) =
+        let Some((target, action)) =
             self.objects
                 .panel(ctx, data, [self.jd, self.latitude, self.longitude])
         else {
@@ -69,7 +69,14 @@ impl App {
             Position::Planet(id) => {
                 self.selected = None;
                 if matches!(self.view, View::Solar | View::Surface) || id == 3 {
-                    let approach = focus || self.view != View::Solar;
+                    if action == Action::Select {
+                        self.solar.selected = id;
+                        if self.view != View::Surface {
+                            self.view = View::Solar;
+                        }
+                        return;
+                    }
+                    let approach = action == Action::Center || self.view != View::Solar;
                     let result = self
                         .solar
                         .prepare(&data.ephemeris, self.jd)
@@ -88,7 +95,9 @@ impl App {
                             if let Some(body) = bodies.iter().find(|b| b.id == id) {
                                 self.solar.layers.visible = true;
                                 self.solar.layers.select(self.view, Some(id));
-                                self.center_object_chart(body.equatorial);
+                                if action != Action::Select {
+                                    self.center_object_chart(body.equatorial);
+                                }
                             }
                         }
                         Err(e) => self.error = Some(e.to_string()),
@@ -96,6 +105,17 @@ impl App {
                 }
             }
             Position::Sky(coords, hip) => {
+                let constellation = self.objects.kind == Kind::Constellations;
+                if !constellation || self.view != View::Horizon {
+                    self.view = View::Sky;
+                }
+                if constellation {
+                    if let Some(c) = self.objects.active.and_then(|i| data.constellations.get(i)) {
+                        self.options.lines = true;
+                        self.options.labels = true;
+                        self.options.layers.set_constellation(&c.abbreviation, true);
+                    }
+                }
                 self.selected = hip;
                 match self.objects.kind {
                     super::Kind::Ngc => {
@@ -120,7 +140,9 @@ impl App {
                     self.options.magnitude = self.options.magnitude.max(s.magnitude);
                 }
                 self.solar.layers.select(self.view, None);
-                self.center_object_chart(coords);
+                if action != Action::Select {
+                    self.center_object_chart(coords);
+                }
             }
             Position::Solar(point, _)
                 if self.view == View::Horizon

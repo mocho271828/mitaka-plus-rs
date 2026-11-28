@@ -286,6 +286,7 @@ impl Smoke {
                 app.view = View::Solar;
             }
             Scene::ObjectBrowser => {
+                crate::objects::check_browser_selection(app)?;
                 app.check_planet_browser_tracking(ctx)?;
                 self.browser_hip = Some(app.objects.inspect_star(app.data.as_ref().unwrap())?);
                 app.view = View::Sky;

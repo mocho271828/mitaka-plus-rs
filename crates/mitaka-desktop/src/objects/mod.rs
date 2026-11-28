@@ -1,5 +1,6 @@
 //! 出典ごとの行番号を保って天体を検索する。ヘッダ・欠測の有無はカタログごとに異なる。
 mod app;
+pub(crate) use smoke::check_browser_selection;
 mod catalog;
 mod depth;
 pub(crate) mod display;
@@ -9,6 +10,7 @@ mod orbit;
 mod satellite;
 mod search;
 pub(crate) mod selections;
+mod smoke;
 mod spacecraft;
 use crate::catalog::SkyData;
 use catalog::{error, Catalog};
@@ -84,6 +86,13 @@ impl Position {
         }
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Select,
+    Center,
+    Track,
+}
+
 #[derive(Default)]
 pub(crate) struct Browser {
     horizon: horizon::Layer,
@@ -220,7 +229,7 @@ impl Browser {
         ctx: &egui::Context,
         sky: &SkyData,
         epoch: [f64; 3],
-    ) -> Option<(Position, bool)> {
+    ) -> Option<(Position, Action)> {
         if self.open && self.root.as_ref() != Some(&sky.root) {
             self.root = Some(sky.root.clone());
             if self.scope.is_some_and(|k| !Kind::GENERAL.contains(&k)) {
@@ -229,7 +238,7 @@ impl Browser {
         }
         self.poll(sky, ctx);
         let mut open = self.open;
-        let mut apply = std::mem::take(&mut self.focus_next);
+        let mut requested = std::mem::take(&mut self.focus_next).then_some(Action::Center);
         egui::Window::new("天体ブラウザ")
             .open(&mut open)
             .default_width(420.)
@@ -259,19 +268,18 @@ impl Browser {
                 }
                 let general = self.scope.is_none_or(|k| Kind::GENERAL.contains(&k));
                 if general {
-                    if let Some((kind, i, c)) = self.search.panel(
-                        ui,
-                        &mut self.query,
-                        self.scope,
-                        sky,
-                        &mut self.catalogs,
-                        self.active.map(|i| (self.kind, i)),
-                    ) {
+                    if let Some((kind, i, c, action)) =
+                        self.search
+                            .panel(ui, &mut self.query, self.scope, sky, &mut self.catalogs)
+                    {
                         self.kind = kind;
                         self.active = Some(i);
                         self.data = Some(c);
                         self.epoch = None;
-                        apply = true;
+                        if action == Action::Select {
+                            self.follow = false;
+                        }
+                        requested = Some(action);
                     }
                 }
                 if self.loading {
@@ -314,7 +322,7 @@ impl Browser {
                                         self.marker = None;
                                         self.error = None;
                                         self.epoch = None;
-                                        apply = true;
+                                        requested = Some(Action::Center);
                                     }
                                 }
                             });
@@ -335,13 +343,15 @@ impl Browser {
                             }
                         }
                         ui.horizontal(|ui| {
-                            apply |= ui.button("視点を移動").clicked();
+                            if !general && ui.button("視点を移動").clicked() {
+                                requested = Some(Action::Center);
+                            }
                             if ui
                                 .checkbox(&mut self.follow, "日時・観測地点に追従")
                                 .changed()
                                 && self.follow
                             {
-                                apply = true;
+                                requested = Some(Action::Center);
                             }
                         });
                     }
@@ -367,17 +377,23 @@ impl Browser {
             });
         self.open = open;
         let i = self.active?;
-        if !(apply || self.follow && self.epoch != Some(epoch)) {
-            return None;
-        }
-        let focus = apply || self.epoch.is_none();
+        let action = requested.or_else(|| {
+            if !self.follow || self.epoch == Some(epoch) {
+                return None;
+            }
+            Some(if self.epoch.is_none() {
+                Action::Center
+            } else {
+                Action::Track
+            })
+        })?;
         self.epoch = Some(epoch);
         let c = self.data.as_ref()?;
         match c.locate(i, sky, epoch[0]) {
             Ok(p) => {
                 self.error = None;
                 self.marker = Some((c.title(i), p));
-                Some((p, focus))
+                Some((p, action))
             }
             Err(e) => {
                 self.marker = None;
