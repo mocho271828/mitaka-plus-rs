@@ -27,10 +27,10 @@ impl<'a> Canvas<'a> {
             ctx,
         }
     }
-    fn frame(&mut self, jd: f64, events: Vec<Event>) -> io::Result<()> {
+    fn frame(&mut self, jd: f64, events: Vec<Event>) -> io::Result<egui::FullOutput> {
         let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(480., 320.));
         let mut result = Ok(());
-        let _ = self.ctx.run(
+        let output = self.ctx.run(
             egui::RawInput {
                 events,
                 screen_rect: Some(rect),
@@ -61,7 +61,7 @@ impl<'a> Canvas<'a> {
                 });
             },
         );
-        result
+        result.map(|()| output)
     }
 }
 pub(super) fn check_tracking(data: &SkyData) -> io::Result<()> {
@@ -127,6 +127,49 @@ pub(super) fn check_surface(data: &SkyData) -> io::Result<()> {
         if (canvas.site.unwrap().heading - heading).abs() > 1e-9 {
             return Err(io::Error::other("地表ドラッグの方位が一致しません"));
         }
+    }
+    Ok(())
+}
+
+fn orbit_count(output: &egui::FullOutput) -> usize {
+    output
+        .shapes
+        .iter()
+        .filter(|shape| {
+            matches!(&shape.shape, egui::Shape::LineSegment {stroke,..}
+        if stroke.color==egui::Color32::from_rgb(59,77,100))
+        })
+        .count()
+}
+
+pub(super) fn check_surface_orbits(data: &SkyData) -> io::Result<()> {
+    let mut canvas = Canvas::new(data);
+    let jd = data.initial_date(crate::J2000);
+    canvas.solar.prepare(&data.ephemeris, jd)?;
+    canvas.solar.selected = 10;
+    let site = Site {
+        heading: 60.,
+        ..Site::ground(10, 0., 0., 0., Default::default())
+    };
+    site.pose(
+        canvas.solar.body_point(10).unwrap().into(),
+        jd,
+        &mut canvas.solar.camera,
+    )?;
+    canvas.site = Some(site);
+    if orbit_count(&canvas.frame(jd, vec![])?) != 0 || !canvas.solar.orbits {
+        return Err(io::Error::other("地表で惑星・月の軌道を抑制できません"));
+    }
+    canvas.site = None;
+    canvas.solar.camera = Default::default();
+    if orbit_count(&canvas.frame(jd, vec![])?) == 0 {
+        return Err(io::Error::other("宇宙視点で惑星軌道が復帰しません"));
+    }
+    let bodies = canvas.solar.body_centers()?;
+    canvas.solar.show_earth_moon(bodies[3], bodies[10]);
+    let moon_segments = orbit_count(&canvas.frame(jd, vec![])?);
+    if !(1..=180).contains(&moon_segments) {
+        return Err(io::Error::other("地球・月の接近表示の軌道が不正です"));
     }
     Ok(())
 }
