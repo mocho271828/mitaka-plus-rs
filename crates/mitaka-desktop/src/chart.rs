@@ -133,18 +133,6 @@ impl Chart<'_> {
             }
         }
         painter.add(egui::Shape::mesh(mesh));
-        for (az, name) in [(0., "北"), (90., "東"), (180., "南"), (270., "西")] {
-            let p = self.point([az, 0.]);
-            if self.rect.contains(p) {
-                painter.text(
-                    p,
-                    Align2::LEFT_TOP,
-                    name,
-                    FontId::proportional(13.),
-                    Color32::LIGHT_GRAY,
-                );
-            }
-        }
     }
     pub fn paint(
         &self,
@@ -283,6 +271,89 @@ impl Chart<'_> {
                 FontId::proportional(13.),
                 Color32::GOLD,
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod coordinate_readouts {
+    use super::*;
+    fn labels(view: View, camera: Camera, enabled: &[&str]) -> Vec<(String, Pos2)> {
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800., 600.));
+        let frame = ObservationFrame::new(35., 139., 2451545.).unwrap();
+        let chart = Chart {
+            frame: &frame,
+            view,
+            camera,
+            rect,
+            flight: None,
+        };
+        let mut layers = crate::layers::LayerOptions::default();
+        (
+            layers.equatorial,
+            layers.horizontal,
+            layers.ecliptic,
+            layers.galactic,
+        ) = (
+            enabled.contains(&"赤道"),
+            enabled.contains(&"地平"),
+            enabled.contains(&"黄道"),
+            enabled.contains(&"銀河"),
+        );
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            },
+            |ctx| {
+                let p = ctx.layer_painter(egui::LayerId::background());
+                if view == View::Horizon {
+                    chart.draw_horizon(&p);
+                }
+                chart.paint_grids(&p, &layers);
+            },
+        );
+        out.shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some((t.galley.job.text.clone(), t.pos)),
+                _ => None,
+            })
+            .collect()
+    }
+    #[test]
+    fn only_the_active_projection_axes_show_readouts_and_each_grid_has_a_legend() {
+        let camera = Camera::default();
+        for (view, grid, count) in [(View::Sky, "赤道", 24), (View::Horizon, "地平", 20)] {
+            let words = labels(view, camera, &[grid]);
+            assert_eq!(words.len(), count);
+            for name in ["-75°", "+0°", "+75°"] {
+                assert!(words.iter().any(|(text, _)| text == name));
+            }
+            let expected = if view == View::Sky {
+                ["0h", "22h", "赤道"]
+            } else {
+                ["北東 45°", "北西 315°", "地平（観測地点・地球）"]
+            };
+            for name in expected {
+                assert!(words.iter().any(|(text, _)| text == name));
+            }
+            assert_eq!(
+                labels(view, camera, &["黄道"]),
+                [("黄道".into(), Pos2::new(5., 4.))]
+            );
+            assert!(labels(view, camera, &[]).is_empty());
+            let zoomed = labels(
+                view,
+                Camera {
+                    zoom: 4.,
+                    roll: 32.,
+                    ..camera
+                },
+                &[grid],
+            );
+            assert!(zoomed.len() < count);
         }
     }
 }
