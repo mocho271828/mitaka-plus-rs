@@ -313,6 +313,7 @@ impl App {
                 }
             }
             if let Object::Hip(id) = object {
+                self.objects.clear_chart_details();
                 self.selected = Some(id);
             }
         }

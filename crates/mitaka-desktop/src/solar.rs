@@ -516,6 +516,40 @@ impl Solar {
             .map(|s| &s.bodies)
             .ok_or_else(|| io::Error::other("太陽系の位置がありません"))
     }
+    pub(crate) fn selection_details(
+        &mut self,
+        data: &crate::catalog::SkyData,
+        jd: f64,
+    ) -> io::Result<String> {
+        match self.sky_selection {
+            Some(sky::Selection::Star(hip)) => {
+                if let Some(&i) = data.by_hip.get(&hip) {
+                    return Ok(format!("HIP {hip}\nV 等級 {:.2}", data.stars[i].magnitude));
+                }
+            }
+            Some(sky::Selection::Constellation(i)) => {
+                if let Some(row) = data.constellations.get(i) {
+                    let name = crate::layers::catalog::decode(&row.japanese_hiragana_bytes);
+                    let name = if name.is_empty() || name == "*" {
+                        crate::layers::catalog::decode(&row.abbreviation)
+                    } else {
+                        name
+                    };
+                    return Ok(format!("星座: {name}"));
+                }
+            }
+            None => {}
+        }
+        self.prepare(&data.ephemeris, jd)?;
+        let body = self.selected;
+        let [x, y, z] = self.body_centers()?[body];
+        let surface = if self.surfaces.has_texture(body, &data.root) {
+            "表面画像あり"
+        } else {
+            "表面画像なし（色で表示）"
+        };
+        Ok(format!("{}\n太陽から {:.5} AU\n黄道 X {x:+.5} AU\n黄道 Y {y:+.5} AU\n黄道 Z {z:+.5} AU\n{surface}", NAMES[body], x.hypot(y).hypot(z)))
+    }
     pub(crate) fn body_point(&self, id: usize) -> Option<[f64; 3]> {
         self.scene.as_ref()?.bodies.get(id).copied()
     }

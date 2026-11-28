@@ -69,6 +69,7 @@ impl App {
             Position::Planet(id) => {
                 self.selected = None;
                 if matches!(self.view, View::Solar | View::Surface) || id == 3 {
+                    self.solar.sky_selection = None;
                     if action == Action::Select {
                         self.solar.selected = id;
                         if self.view != View::Surface {

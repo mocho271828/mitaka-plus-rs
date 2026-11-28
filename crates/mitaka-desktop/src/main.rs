@@ -462,7 +462,6 @@ impl App {
                     ctx.request_repaint();
                 }
             }
-            Command::Info if self.view == View::Solar => self.solar.show_controls = true,
             Command::Info => self.info = true,
             Command::Reset if self.view == View::Solar => {
                 self.motion.reset_solar_camera(&mut self.solar);
@@ -505,6 +504,7 @@ impl App {
             }
         }
         self.options.magnitude = self.options.magnitude.max(star.magnitude);
+        self.objects.clear_chart_details();
         self.selected = Some(hip);
         self.solar.layers.select(self.view, None);
         if matches!(self.view, View::Solar | View::Surface) {
@@ -602,6 +602,14 @@ impl App {
         egui::Window::new("選択天体の情報")
             .open(&mut self.info)
             .show(ctx, |ui| {
+                if let (View::Solar, Some(data)) = (self.view, self.data.as_ref()) {
+                    let details = self
+                        .solar
+                        .selection_details(data, self.jd)
+                        .unwrap_or_else(|e| e.to_string());
+                    ui.label(details);
+                    return;
+                }
                 if let Some((body, data)) = self
                     .solar
                     .layers
@@ -619,6 +627,12 @@ impl App {
                             ));
                             return;
                         }
+                    }
+                }
+                if self.view == View::Sky {
+                    if let Some(details) = self.objects.chart_details(self.jd) {
+                        ui.label(details);
+                        return;
                     }
                 }
                 if let Some((data, hip)) = self.data.as_ref().zip(self.selected) {
@@ -827,6 +841,7 @@ impl App {
                 None => (None, None),
             };
             self.solar.layers.select(view, body);
+            self.objects.clear_chart_details();
             self.selected = star;
             if let Some(coords) =
                 chart_input::focus_target(self.picking, response.double_clicked(), focused)

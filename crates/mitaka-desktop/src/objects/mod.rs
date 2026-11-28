@@ -1,6 +1,6 @@
 //! 出典ごとの行番号を保って天体を検索する。ヘッダ・欠測の有無はカタログごとに異なる。
 mod app;
-pub(crate) use smoke::check_browser_selection;
+pub(crate) use smoke::{check_browser_selection, check_deep_sky_details};
 mod catalog;
 mod depth;
 pub(crate) mod display;
@@ -110,12 +110,25 @@ pub(crate) struct Browser {
     active: Option<usize>,
     epoch: Option<[f64; 3]>,
     marker: Option<(String, Position)>,
+    chart_details: Option<(Kind, Rc<Catalog>, usize)>,
     error: Option<String>,
     follow: bool,
     focus_next: bool,
     pub(crate) display: display::Display,
 }
 impl Browser {
+    pub(crate) fn clear_chart_details(&mut self) {
+        self.chart_details = None;
+    }
+    pub(crate) fn chart_details(&self, jd: f64) -> Option<String> {
+        let (kind, catalog, index) = self.chart_details.as_ref()?;
+        let title = match kind {
+            Kind::Galaxies => format!("SDSS 銀河 #{}", index + 1),
+            Kind::Quasars => format!("SDSS クエーサー #{}", index + 1),
+            _ => catalog.title(*index),
+        };
+        Some(format!("{title}\n{}", catalog.info(*index, jd)))
+    }
     pub(crate) fn stop_tracking(&mut self) {
         self.follow = false;
     }
@@ -392,6 +405,10 @@ impl Browser {
         match c.locate(i, sky, epoch[0]) {
             Ok(p) => {
                 self.error = None;
+                // 情報パネルに渡すのは確定した天体。別の候補行やページを表示しても選択は変わらない。
+                self.chart_details =
+                    matches!(self.kind, Kind::Ngc | Kind::Galaxies | Kind::Quasars)
+                        .then(|| (self.kind, c.clone(), i));
                 self.marker = Some((c.title(i), p));
                 Some((p, action))
             }

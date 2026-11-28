@@ -105,3 +105,125 @@ pub(crate) fn check_browser_selection(app: &mut App) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+pub(crate) fn check_deep_sky_details(app: &mut App, ctx: &egui::Context) -> std::io::Result<()> {
+    use super::Catalog;
+    use std::rc::Rc;
+    let directory = tempfile::tempdir()?;
+    let root = directory.path();
+    let mut ngc = vec![];
+    for (number, is_ngc, magnitude, photo) in
+        [(100i16, 1, 7.5f32, 0), (101, 0, 8.5, 1), (102, 1, 0., 0)]
+    {
+        ngc.extend(number.to_le_bytes());
+        ngc.push(is_ngc);
+        ngc.extend(75f32.to_le_bytes());
+        ngc.extend((-12f32).to_le_bytes());
+        ngc.push(0);
+        ngc.extend(3.5f32.to_le_bytes());
+        ngc.extend(magnitude.to_le_bytes());
+        ngc.push(photo);
+    }
+    std::fs::write(root.join("ngc.dat"), ngc)?;
+    for file in ["SDSS_GAL.dat", "SDSS_QSO.dat"] {
+        let raw: Vec<_> = [75f32, -12., 500., 0.5]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        std::fs::write(root.join(file), raw)?;
+    }
+    let ui_ctx = egui::Context::default();
+    app.view = View::Sky;
+    app.execute(crate::commands::Command::Info, ctx);
+    let draw = |app: &mut App| {
+        ui_ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200., 800.),
+                )),
+                ..Default::default()
+            },
+            |ctx| app.panels(ctx),
+        )
+    };
+    draw(app);
+    for (kind, index, title, fields) in [
+        (Kind::Ngc, 0, "NGC 100", ["V 等級 7.50", "視直径 3.50"]),
+        (Kind::Ngc, 1, "IC 101", ["写真 等級 8.50", "視直径 3.50"]),
+        (Kind::Ngc, 2, "NGC 102", ["等級未記載", "視直径 3.50"]),
+        (
+            Kind::Galaxies,
+            0,
+            "SDSS 銀河 #1",
+            ["500.00000 pc", "eClass 0.50000"],
+        ),
+        (
+            Kind::Quasars,
+            0,
+            "SDSS クエーサー #1",
+            ["500.00000 pc", "z 0.50000"],
+        ),
+    ] {
+        let catalog = Rc::new(Catalog::load(kind, root)?);
+        app.objects.select_scene(kind, index, catalog, false);
+        app.objects.focus_next = true;
+        app.object_panels(ctx);
+        let output = draw(app);
+        let details = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(text) if text.galley.text().starts_with(title) => {
+                    Some(text.galley.text())
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
+        for text in [title, "赤経 75.", "赤緯 -12.", fields[0], fields[1]] {
+            if !details.contains(text) {
+                return Err(std::io::Error::other(format!(
+                    "選択天体の情報に {text} がありません: {details}"
+                )));
+            }
+        }
+    }
+    let hip = app.data.as_ref().unwrap().stars[0].hip;
+    app.query = hip.to_string();
+    app.search_star();
+    let shows = |app: &mut App, needles: &[&str]| {
+        draw(app).shapes.iter().any(|s| {
+            matches!(&s.shape, egui::Shape::Text(t)
+            if needles.iter().all(|v| t.galley.text().contains(v)))
+        })
+    };
+    if app.selected != Some(hip)
+        || app.objects.chart_details(app.jd).is_some()
+        || !shows(app, &[&format!("HIP {hip}"), "V 等級"])
+    {
+        return Err(std::io::Error::other(
+            "恒星の選択後に深宇宙天体の情報が残りました",
+        ));
+    }
+    app.selected = None;
+    if !shows(app, &["恒星をクリック"]) {
+        return Err(std::io::Error::other("未選択の案内を表示できません"));
+    }
+    app.objects
+        .inspect(app.data.as_ref().unwrap(), Kind::Planets, "Earth")?;
+    app.object_panels(ctx);
+    app.info = false;
+    app.execute(crate::commands::Command::Info, ctx);
+    if app.view != View::Solar
+        || !shows(
+            app,
+            &["地球", "太陽から", "黄道 X", "黄道 Y", "黄道 Z", "表面画像"],
+        )
+    {
+        return Err(std::io::Error::other(
+            "太陽系で地球の選択情報を表示できません",
+        ));
+    }
+    app.info = false;
+    Ok(())
+}
