@@ -23,6 +23,16 @@ const LABELS: [&str; 12] = [
     "1秒", "10秒", "1分", "10分", "1時間", "1日", "1週間", "1か月", "1年", "10年", "100年", "任意",
 ];
 
+fn validate_plus_rate(jd: f64, bounds: [f64; 2], days_per_second: f64) -> Result<(), String> {
+    if !(days_per_second * 86400.).is_finite() {
+        return Err("再生速度の範囲外です".into());
+    }
+    if (days_per_second > 0. && jd >= bounds[1]) || (days_per_second < 0. && jd <= bounds[0]) {
+        return Err("暦表の端からこの向きへ再生できません".into());
+    }
+    Ok(())
+}
+
 struct Clock {
     jd: f64,
     anchor: Instant,
@@ -128,11 +138,15 @@ impl Playback {
         }
     }
 
-    fn set_plus_step(&mut self, jd: f64, step: usize, value: f64) -> Result<(), String> {
+    fn set_plus_step(
+        &mut self,
+        jd: f64,
+        bounds: [f64; 2],
+        step: usize,
+        value: f64,
+    ) -> Result<(), String> {
         let rate = value * f64::from(self.plus_speed);
-        if !(rate * 86400.).is_finite() {
-            return Err("再生速度の範囲外です".into());
-        }
+        validate_plus_rate(jd, bounds, rate)?;
         self.plus_step = step;
         self.plus_value = value;
         // 通常再生・時計追従・日時補間の間もPlusのステップを設定できる。
@@ -330,6 +344,7 @@ impl App {
     pub(super) fn time_action(&mut self, kind: u64, msg: &serde_json::Value) -> Result<(), String> {
         let n = || msg["number"].as_f64().ok_or("数値が必要です");
         let enabled = || msg["enabled"].as_bool().ok_or("真偽値が必要です");
+        let bounds = self.date_bounds();
         let p = &mut self.playback;
         match kind {
             0 => {
@@ -353,23 +368,29 @@ impl App {
                     return Err("不正な日時ステップです".into());
                 }
                 let step = v as usize;
-                return p.set_plus_step(self.jd, step, DAYS[step]);
+                return p.set_plus_step(self.jd, bounds, step, DAYS[step]);
             }
             73 => {
                 let v = n()?;
-                return p.set_plus_step(self.jd, 11, v);
+                return p.set_plus_step(self.jd, bounds, 11, v);
             }
             74 => {
                 let v = n()?.trunc();
-                if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&v)
-                    || !(v * p.plus_value * 86400.).is_finite()
-                {
+                if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&v) {
                     return Err("再生速度の範囲外です".into());
                 }
+                validate_plus_rate(self.jd, bounds, v * p.plus_value)?;
                 p.plus_speed = v as i32;
             }
-            75 => return p.set_plus_step(self.jd, p.plus_step.saturating_sub(1), p.plus_value),
-            76 => return p.set_plus_step(self.jd, (p.plus_step + 1).min(9), p.plus_value),
+            75 => {
+                return p.set_plus_step(
+                    self.jd,
+                    bounds,
+                    p.plus_step.saturating_sub(1),
+                    p.plus_value,
+                )
+            }
+            76 => return p.set_plus_step(self.jd, bounds, (p.plus_step + 1).min(9), p.plus_value),
             77 | 78 => return self.date_step(true, if kind == 77 { 1 } else { -1 }),
             _ => return Err("未対応の時刻操作です".into()),
         }
@@ -550,6 +571,21 @@ impl App {
 mod tests {
     use super::*;
     #[test]
+    fn plus_rate_checks_the_direction_before_mutating_the_step() {
+        let bounds = [100., 120.];
+        for (jd, sign) in [(100., 1.), (120., -1.)] {
+            let mut p = Playback {
+                plus_speed: -2,
+                ..Default::default()
+            };
+            p.set_plus_step(jd, bounds, 11, -sign).unwrap();
+            assert!(p.set_plus_step(jd, bounds, 11, sign).is_err());
+            assert_eq!(p.plus_value, -sign);
+            assert_eq!(p.clock.unwrap().days_per_second, 2. * sign);
+            assert!(validate_plus_rate(jd, bounds, 0.).is_ok());
+        }
+    }
+    #[test]
     fn native_rate_preserves_direction_when_the_magnitude_changes() {
         let mut p = Playback::default();
         for direction in [-1., 1.] {
@@ -572,13 +608,13 @@ mod tests {
         p.start(100., -2.);
         let start = p.clock.as_ref().unwrap().anchor;
         p.set_tracking(false);
-        p.set_plus_step(100., 1, DAYS[1]).unwrap();
+        p.set_plus_step(100., [90., 110.], 1, DAYS[1]).unwrap();
         assert_eq!(
             p.sample(start + Duration::from_millis(500), [90., 110.]),
             Some(99.)
         );
         p.set_tracking(true);
-        p.set_plus_step(100., 4, DAYS[4]).unwrap();
+        p.set_plus_step(100., [90., 110.], 4, DAYS[4]).unwrap();
         assert!(p.realtime && p.clock.is_none());
         p.set_tracking(false);
         p.animation = Some(TimeAnimation {
@@ -589,13 +625,13 @@ mod tests {
             seconds: 5.,
             smooth: false,
         });
-        p.set_plus_step(100., 5, DAYS[5]).unwrap();
+        p.set_plus_step(100., [90., 110.], 5, DAYS[5]).unwrap();
         assert!(p.animation.is_some());
 
         p.plus_speed = 2;
-        p.set_plus_step(100., 11, -1.).unwrap();
+        p.set_plus_step(100., [90., 110.], 11, -1.).unwrap();
         assert_eq!(p.clock.as_ref().unwrap().days_per_second, -2.);
-        assert!(p.set_plus_step(100., 11, f64::MAX).is_err());
+        assert!(p.set_plus_step(100., [90., 110.], 11, f64::MAX).is_err());
         assert_eq!(p.plus_value, -1.);
     }
     #[test]
