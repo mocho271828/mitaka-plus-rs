@@ -179,6 +179,28 @@ mod tests {
     fn real_player_controls_the_selected_handle() {
         let exe = std::env::var_os("MITAKA_TEST_MEDIA_HELPER").expect("MITAKA_TEST_MEDIA_HELPER");
         let tmp = tempfile::tempdir().unwrap();
+        let broken = tmp.path().join("broken.mp4");
+        std::fs::write(&broken, b"This is not a media file.").unwrap();
+        {
+            let mut player =
+                Worker::launch(Path::new(&exe), File::open(&broken).unwrap(), &broken).unwrap();
+            let start = std::time::Instant::now();
+            loop {
+                match player.refresh() {
+                    Err(e) => {
+                        assert!(e.to_string().starts_with("再生できません: "), "{e}");
+                        eprintln!("decoder failure: {e}");
+                        break;
+                    }
+                    Ok(running) => assert!(
+                        running && start.elapsed() < COMMAND_TIMEOUT,
+                        "no decoder error: {}",
+                        player.state
+                    ),
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
         let wav = tmp.path().join("selected.wav");
         let mut writer = hound::WavWriter::create(
             &wav,

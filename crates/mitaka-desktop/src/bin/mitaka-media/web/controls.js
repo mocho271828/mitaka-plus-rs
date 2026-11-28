@@ -29,6 +29,10 @@ function __wbg_get_imports() {
         __wbg__wbg_cb_unref_09736879a3f67559: function(arg0) {
             arg0._wbg_cb_unref();
         },
+        __wbg_code_f499e95e1383fd4a: function(arg0) {
+            const ret = arg0.code;
+            return ret;
+        },
         __wbg_currentTime_5acf805e7b52f9c5: function(arg0) {
             const ret = arg0.currentTime;
             return ret;
@@ -44,6 +48,10 @@ function __wbg_get_imports() {
         __wbg_ended_fbd09c06f146ec0f: function(arg0) {
             const ret = arg0.ended;
             return ret;
+        },
+        __wbg_error_442b243ef01a22e5: function(arg0) {
+            const ret = arg0.error;
+            return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
         },
         __wbg_fetch_21015a0a4570ab44: function(arg0, arg1, arg2, arg3) {
             const ret = arg0.fetch(getStringFromWasm0(arg1, arg2), arg3);
