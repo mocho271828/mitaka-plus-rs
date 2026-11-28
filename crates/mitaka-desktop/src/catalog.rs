@@ -14,10 +14,19 @@ pub struct SkyData {
     pub(super) date_range: [f64; 2],
     pub stars: std::sync::Arc<[Star]>,
     pub by_hip: HashMap<i32, usize>,
+    star_magnitude_max: f32,
     pub constellations: Vec<Constellation>,
     pub ephemeris: Cf96Ephemeris,
 }
 impl SkyData {
+    pub(crate) fn magnitude_max(&self, ctx: &eframe::egui::Context) -> f32 {
+        self.deep_sky
+            .borrow_mut()
+            .ngc_magnitude_max(&self.root, ctx)
+            .map_or(self.star_magnitude_max, |limit| {
+                limit.max(self.star_magnitude_max)
+            })
+    }
     pub fn initial_date(&self, preferred: f64) -> f64 {
         if self.validate_date(preferred).is_ok() {
             preferred
@@ -44,8 +53,10 @@ impl SkyData {
             ));
         }
         let mut by_hip = HashMap::with_capacity(stars.len());
+        let mut star_magnitude_max = 9.0_f32;
         for (index, star) in stars.iter().enumerate() {
             by_hip.entry(star.hip).or_insert(index);
+            star_magnitude_max = star_magnitude_max.max(star.magnitude);
         }
         let constellation_file = root.join("constellation_HIP.dat");
         let constellations = match catalog::load_constellations(&constellation_file) {
@@ -82,6 +93,7 @@ impl SkyData {
             root: root.to_path_buf(),
             stars: stars.into(),
             by_hip,
+            star_magnitude_max,
             constellations,
             ephemeris,
         })

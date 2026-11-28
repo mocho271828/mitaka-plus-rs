@@ -42,6 +42,20 @@ impl ObserverInput {
         }
     }
 }
+
+pub(super) fn magnitude_slider(
+    ui: &mut egui::Ui,
+    current: &mut f32,
+    data: Option<&crate::catalog::SkyData>,
+) -> egui::Response {
+    let max = data.map_or(9., |data| data.magnitude_max(ui.ctx()));
+    ui.add(
+        egui::Slider::new(current, -1.5..=max)
+            .clamping(egui::SliderClamping::Edits)
+            .text("V 等級上限"),
+    )
+}
+
 impl App {
     pub(super) fn submit_julian_input(&mut self) {
         let result = self
@@ -184,9 +198,7 @@ impl App {
                 self.picking.ui(ui);
                 self.objects.display.ui(ui);
                 self.options.layers.ui(ui, self.data.as_ref());
-                ui.add(
-                    egui::Slider::new(&mut self.options.magnitude, -1.5..=16.).text("V 等級上限"),
-                );
+                magnitude_slider(ui, &mut self.options.magnitude, self.data.as_ref());
                 ui.checkbox(&mut self.options.lines, "星座線");
                 ui.checkbox(&mut self.options.labels, "星座略号");
                 if let Some(data) = &self.data {

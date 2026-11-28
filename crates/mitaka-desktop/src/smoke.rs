@@ -12,6 +12,76 @@ use std::{
     time::{Duration, Instant},
 };
 
+fn check_magnitude_range(sky: &crate::catalog::SkyData, ctx: &egui::Context) -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let root = directory.path();
+    std::fs::copy(sky.root.join("cf96.dat"), root.join("cf96.dat"))?;
+    let mut nebula = [0; 21];
+    nebula[..2].copy_from_slice(&101i16.to_le_bytes());
+    nebula[16..20].copy_from_slice(&18f32.to_le_bytes());
+    for (star, ngc, expected) in [(12.0f32, true, 18.0), (20., true, 20.), (6., false, 9.)] {
+        let mut hip = [0; mitaka_core::catalog::HIP_RECORD_BYTES];
+        hip[..4].copy_from_slice(&1i32.to_le_bytes());
+        hip[28..32].copy_from_slice(&star.to_le_bytes());
+        std::fs::write(root.join("hip.dat"), hip)?;
+        if ngc {
+            std::fs::write(root.join("ngc.dat"), nebula)?;
+        } else {
+            std::fs::remove_file(root.join("ngc.dat"))?;
+        }
+        let next = crate::catalog::SkyData::open(root)?;
+        let until = Instant::now() + Duration::from_secs(10);
+        while next.magnitude_max(ctx) != expected {
+            if Instant::now() >= until {
+                return Err(io::Error::other(format!(
+                    "表示等級の上限が {expected} に達しません"
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let frame = egui::Context::default();
+        let mut limit = 5.;
+        let mut endpoint = egui::Pos2::ZERO;
+        let mut draw = |events| {
+            let _ = frame.run(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let response =
+                            crate::settings_ui::magnitude_slider(ui, &mut limit, Some(&next));
+                        endpoint = egui::pos2(
+                            response.rect.left() + ui.spacing().slider_width - 1.,
+                            response.rect.center().y,
+                        );
+                    });
+                },
+            );
+            endpoint
+        };
+        let pos = draw(vec![]);
+        for pressed in [true, false] {
+            draw(vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                },
+            ]);
+        }
+        if limit != expected {
+            return Err(io::Error::other(format!(
+                "スライダーの右端で {expected} 等を指定できません（{limit} 等）"
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn check_date_limits(app: &mut App) -> io::Result<()> {
     fn reject_next_to(app: &mut App, valid: f64, invalid: f64) -> io::Result<()> {
         app.apply_date(valid).map_err(io::Error::other)?;
@@ -172,6 +242,7 @@ impl Smoke {
             .ok_or_else(|| io::Error::other("データをロードできません"))?;
         match scene {
             Scene::Sky => {
+                check_magnitude_range(data, ctx)?;
                 super::data_loading::check_switch(app, ctx)?;
                 super::preferences::check_restart(app)?;
                 app.check_saved_rate()?;
