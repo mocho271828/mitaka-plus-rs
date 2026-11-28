@@ -157,6 +157,7 @@ impl Smoke {
             Scene::Sky => {
                 super::data_loading::check_switch(app, ctx)?;
                 super::preferences::check_restart(app)?;
+                app.check_saved_rate()?;
                 check_date_limits(app)?;
                 app.view = View::Sky;
                 app.projector.open = true;

@@ -106,6 +106,19 @@ impl Playback {
             days_per_second: rate,
         });
     }
+    fn play_native(&mut self, jd: f64, direction: f64) {
+        self.stop();
+        self.rate = self.rate.abs().copysign(direction);
+        self.start(jd, self.rate / 86400.);
+    }
+    fn set_native_magnitude(&mut self, jd: f64, magnitude: f64) {
+        let resume = self.clock.is_some() && self.animation.is_none();
+        self.stop();
+        self.rate = magnitude.copysign(self.rate);
+        if resume {
+            self.start(jd, self.rate / 86400.);
+        }
+    }
     fn set_tracking(&mut self, enabled: bool) {
         if self.realtime != enabled {
             self.stop();
@@ -354,13 +367,32 @@ impl App {
         p.start(self.jd, p.plus_value * f64::from(p.plus_speed));
         Ok(())
     }
+    pub(super) fn check_saved_rate(&mut self) -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("direction.json");
+        let initial = self.playback.rate;
+        for (sign, magnitude) in [(-1., 3600.), (-1., 60.), (1., 3600.)] {
+            self.playback.play_native(self.jd, sign);
+            self.playback.set_native_magnitude(self.jd, magnitude);
+            self.save_session(&path)?;
+            self.restore_session(&path)?;
+            if self.playback.rate != sign * magnitude
+                || self.playback.is_running()
+                || self.playback.plus_speed != 0
+            {
+                return Err(std::io::Error::other(
+                    "v9の再生方向または停止状態が一致しません",
+                ));
+            }
+        }
+        self.playback.rate = initial;
+        Ok(())
+    }
     pub(super) fn clock_controls(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             for (label, sign) in [("逆再生", -1.), ("順再生", 1.)] {
                 if ui.button(label).clicked() {
-                    self.playback.stop();
-                    self.playback
-                        .start(self.jd, self.playback.rate.abs() * sign / 86400.);
+                    self.playback.play_native(self.jd, sign);
                 }
             }
             if ui.button("停止").clicked() {
@@ -371,13 +403,10 @@ impl App {
                 .show_ui(ui, |ui| {
                     for rate in RATES {
                         if ui
-                            .selectable_value(&mut self.playback.rate, rate, format!("{rate}倍"))
-                            .changed()
+                            .selectable_label(self.playback.rate.abs() == rate, format!("{rate}倍"))
+                            .clicked()
                         {
-                            if let Some(c) = &self.playback.clock {
-                                let sign = c.days_per_second.signum();
-                                self.playback.start(self.jd, rate * sign / 86400.);
-                            }
+                            self.playback.set_native_magnitude(self.jd, rate);
                         }
                     }
                 });
@@ -492,6 +521,23 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_rate_preserves_direction_when_the_magnitude_changes() {
+        let mut p = Playback::default();
+        for direction in [-1., 1.] {
+            p.play_native(100., direction);
+            assert_eq!(p.rate, direction * 3600.);
+            p.set_native_magnitude(100., 60.);
+            let now = p.clock.as_ref().unwrap().anchor + Duration::from_millis(500);
+            let jd = p.sample(now, [90., 110.]).unwrap();
+            assert_eq!((jd - 100.).signum(), direction);
+            assert_eq!(p.rate, 60. * direction);
+            p.stop();
+            p.set_native_magnitude(100., 3600.);
+            assert_eq!(p.rate, 3600. * direction);
+            assert!(!p.is_running());
+        }
+    }
     #[test]
     fn step_settings_leave_other_time_modes_running() {
         let mut p = Playback::default();
