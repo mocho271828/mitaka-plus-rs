@@ -338,6 +338,13 @@ impl Default for Solar {
     }
 }
 impl Solar {
+    pub(super) fn render_warnings(&self) -> impl Iterator<Item = &str> {
+        self.scene
+            .iter()
+            .flat_map(|s| s.eclipse_warnings.iter().map(String::as_str))
+            .chain(self.surfaces.warnings())
+    }
+
     pub fn prepare(&mut self, system: &Cf96Ephemeris, jd: f64) -> io::Result<()> {
         if self.scene.as_ref().is_none_or(|s| s.jd != jd) {
             self.scene = Some(Scene::load(system, jd)?);

@@ -18,6 +18,7 @@ mod playback;
 mod preferences;
 mod projection;
 mod projector;
+mod render_info;
 mod script_ui;
 mod session;
 mod session_ui;
@@ -164,6 +165,7 @@ struct App {
     place_settings: bool,
     observer_input: Option<settings_ui::ObserverInput>,
     info: bool,
+    show_render_info: bool,
     about: bool,
     search_message: String,
     error: Option<String>,
@@ -237,6 +239,7 @@ impl App {
             place_settings: false,
             observer_input: None,
             info: false,
+            show_render_info: false,
             about: false,
             search_message: String::new(),
             error,
@@ -468,6 +471,7 @@ impl App {
                 }
             }
             Command::Info => self.info = true,
+            Command::RenderInfo => self.show_render_info = true,
             Command::Reset if self.view == View::Solar => {
                 self.motion.reset_solar_camera(&mut self.solar);
                 self.objects.stop_tracking();
@@ -553,6 +557,7 @@ impl App {
                 );
                 ui.label("天文データ・画像の権利は各制作者に帰属します。");
             });
+        self.render_info_panel(ctx);
         self.projector.settings(ctx);
         self.camera_controls(ctx);
         self.journey_panel(ctx);

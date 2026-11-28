@@ -38,6 +38,7 @@ pub enum Command {
     PlaceSettings,
     Reset,
     Info,
+    RenderInfo,
 }
 
 const FILE: &[(Command, &str)] = &[
@@ -66,6 +67,7 @@ const DISPLAY: &[(Command, &str)] = &[
     (Command::Info, "選択天体の情報…"),
 ];
 const SETTINGS: &[(Command, &str)] = &[
+    (Command::RenderInfo, "描画の情報…"),
     (Command::RunScript, "Lua ファイルを実行…"),
     (Command::ScriptPanel, "Lua コンソール…"),
     (Command::About, "Mitaka Plus RS について…"),
