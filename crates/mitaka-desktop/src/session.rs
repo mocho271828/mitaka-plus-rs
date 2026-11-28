@@ -308,7 +308,12 @@ impl Session {
         integer(ts, "custom_seconds", 1, 2592000)?;
         integer(ts, "utc_offset_minutes", -840, 840)?;
         integer(&v["plus_time"], "step", 0, 11)?;
-        integer(&v["plus_time"], "speed", i32::MIN.into(), i32::MAX.into())?;
+        let plus = &v["plus_time"];
+        let speed = integer(plus, "speed", i32::MIN.into(), i32::MAX.into())? as f64;
+        let days = number(plus, "value_days")?;
+        if !(days * speed * 86400.).is_finite() {
+            return Err(err("plus_time playback rate"));
+        }
         key(&v["observer_place_identifier_base64"], true)?;
         let mut selected = BTreeSet::new();
         for hip in array(v, "selected_star_name_hips")? {
@@ -414,6 +419,23 @@ mod tests {
         assert!(Session::decode(&serde_json::to_vec(&s.0).unwrap()).is_err());
     }
 
+    #[test]
+    fn validates_the_effective_plus_rate_before_restoring() {
+        let mut state = Session::default();
+        for (days, speed, valid) in [
+            (1e304, 1, false),
+            (1e304, -1, false),
+            (1e304, 0, true),
+            (300., 5, true),
+            (-300., 5, true),
+        ] {
+            state.0["plus_time"] = serde_json::json!({"step":11, "speed":speed, "value_days":days});
+            assert_eq!(
+                Session::decode(&serde_json::to_vec(&state.0).unwrap()).is_ok(),
+                valid
+            );
+        }
+    }
     #[test]
     fn accepts_integral_json_numbers_for_terrain_stages_hips_and_local_time() {
         let mut s = Session::default();
