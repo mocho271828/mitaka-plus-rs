@@ -80,7 +80,12 @@ enum Piece {
         can_run: bool,
         style: Paint,
     },
-    Image(usize, egui::Vec2, Paint),
+    Image {
+        picture: usize,
+        size: egui::Vec2,
+        style: Paint,
+        action: Option<Arc<str>>,
+    },
 }
 #[derive(PartialEq, Eq, Clone, Copy)]
 struct Cell {
@@ -297,12 +302,19 @@ impl Document {
         if !self.trusted {
             return Err(invalid("この文書の Lua 実行を許可してください"));
         }
-        let Some(Piece::Link {
-            url, can_run: true, ..
-        }) = self.blocks.get(block).and_then(|b| b.parts.get(piece))
-        else {
-            self.trusted = false;
-            return Err(invalid("このリンクの実行は許可されていません"));
+        let url = match self.blocks.get(block).and_then(|b| b.parts.get(piece)) {
+            Some(
+                Piece::Link {
+                    url, can_run: true, ..
+                }
+                | Piece::Image {
+                    action: Some(url), ..
+                },
+            ) => url,
+            _ => {
+                self.trusted = false;
+                return Err(invalid("このリンクの実行は許可されていません"));
+            }
         };
         match read(&self.path) {
             Ok((now, _))
@@ -732,6 +744,48 @@ mod render_tests {
         fs::write(&p,"<body style='background:#000'><div style='opacity:0'><a href='mtkp://x()'>Invisible</a></div><a style='color:#000' href='mtkp://x()'>No contrast</a><span hidden><a href='mtkp://x()'>Hidden</a></span></body>").unwrap();
         assert!(links(&Document::open(p).unwrap()).is_empty());
     }
+    fn first_picture(page: &mut Document, ctx: &egui::Context) -> egui::Rect {
+        render(page, ctx, vec![]);
+        let (frame, _) = render(page, ctx, vec![]);
+        ctx.tessellate(frame.shapes, frame.pixels_per_point)
+            .iter()
+            .find_map(|shape| match &shape.primitive {
+                egui::epaint::Primitive::Mesh(mesh)
+                    if mesh.texture_id == egui::TextureId::Managed(1) =>
+                {
+                    Some(mesh.calc_bounds())
+                }
+                _ => None,
+            })
+            .expect("rendered picture")
+    }
+
+    #[test]
+    fn linked_picture_activates_only_inside_its_trusted_rectangle() {
+        let dir = tempfile::tempdir().unwrap();
+        let html = dir.path().join("panel.html");
+        image::RgbaImage::from_pixel(64, 48, image::Rgba([255, 128, 0, 255]))
+            .save(dir.path().join("view.png"))
+            .unwrap();
+        fs::write(
+            &html,
+            r#"<a href="mtkp://print(1)"><img src="view.png" width="64" height="48"></a>"#,
+        )
+        .unwrap();
+        let mut page = Document::open(html.clone()).unwrap();
+        let ctx = egui::Context::default();
+        let image = first_picture(&mut page, &ctx);
+        assert!(click(&mut page, &ctx, image.center()).is_none());
+        page.trusted = true;
+        assert!(click(&mut page, &ctx, image.right_center() + egui::vec2(8., 0.)).is_none());
+        let Some(Tag::Action(b, p)) = click(&mut page, &ctx, image.center()) else {
+            panic!("trusted image action")
+        };
+        assert_eq!(page.activate(b, p).unwrap(), "print(1)");
+        fs::write(&html, "<p>Changed</p>").unwrap();
+        assert!(page.activate(b, p).is_err() && !page.trusted);
+    }
+
     #[test]
     #[ignore = "requires the original Plus 1.5.4 ui/index.html"]
     fn original_cp932_styled_panel_keeps_the_five_main_frame_actions() {
@@ -760,5 +814,16 @@ mod render_tests {
             _ => false,
         });
         assert!(has_heading_border);
+        page.trusted = true;
+        let thumbnail = first_picture(&mut page, &ctx).center();
+        for point in [thumbnail, label_rect(&view, "日食の様子").center()] {
+            let Some(Tag::Action(b, p)) = click(&mut page, &ctx, point) else {
+                panic!("expected eclipse link")
+            };
+            assert_eq!(
+                page.activate(b, p).unwrap(),
+                "dofile('ui/scripts/eclipse_20090722.lua');"
+            );
+        }
     }
 }

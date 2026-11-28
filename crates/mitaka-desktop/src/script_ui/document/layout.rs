@@ -58,8 +58,10 @@ impl<'a> Layout<'a> {
         if out.blocked {
             for block in &mut out.blocks {
                 for p in &mut block.parts {
-                    if let Piece::Link { can_run, .. } = p {
-                        *can_run = false;
+                    match p {
+                        Piece::Link { can_run, .. } => *can_run = false,
+                        Piece::Image { action, .. } => *action = None,
+                        Piece::Text(..) => {}
                     }
                 }
             }
@@ -255,7 +257,18 @@ impl<'a> Layout<'a> {
                     (None, Some(h)) => original * (h / original.y),
                     _ => original,
                 };
-                self.push(ctx, Piece::Image(image, size, style));
+                let action = inherited
+                    .filter(|a| a.active && style.legible())
+                    .map(|a| Arc::clone(&a.url));
+                self.push(
+                    ctx,
+                    Piece::Image {
+                        picture: image,
+                        size,
+                        style,
+                        action,
+                    },
+                );
             } else if let Some(alt) = el.attr("alt") {
                 self.text(ctx, alt, None);
             }

@@ -29,7 +29,7 @@ pub(super) struct Picture {
     pub size: egui::Vec2,
 }
 impl Picture {
-    pub(super) fn draw(&mut self, ui: &mut egui::Ui, requested: egui::Vec2) {
+    pub(super) fn draw(&mut self, ui: &mut egui::Ui, requested: egui::Vec2, linked: bool) -> bool {
         if let Some(image) = self.image.take() {
             self.texture = Some(ui.ctx().load_texture(
                 "HTML local image",
@@ -39,8 +39,16 @@ impl Picture {
         }
         if let Some(t) = &self.texture {
             let scale = (ui.available_width().max(16.) / requested.x).min(1.);
-            ui.image((t.id(), requested * scale));
+            let image = egui::Image::new((t.id(), requested * scale));
+            if linked {
+                return ui
+                    .add(image.sense(egui::Sense::click()))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked();
+            }
+            ui.add(image);
         }
+        false
     }
 }
 fn relative(text: &str, suffix: &[&str]) -> io::Result<PathBuf> {

@@ -79,7 +79,7 @@ pub(super) fn draw(
 enum Inline<'a> {
     Text(std::sync::Arc<egui::Galley>),
     Link(std::sync::Arc<egui::Galley>, bool),
-    Image(usize, egui::Vec2, &'a super::Paint),
+    Image(usize, egui::Vec2, &'a super::Paint, bool),
 }
 
 impl<'a> Inline<'a> {
@@ -92,8 +92,13 @@ impl<'a> Inline<'a> {
         mut add: impl FnMut(bool, Self),
     ) {
         let (rich, link) = match part {
-            Piece::Image(i, size, paint) => {
-                let image = Self::Image(*i, *size, paint);
+            Piece::Image {
+                picture,
+                size,
+                style,
+                action,
+            } => {
+                let image = Self::Image(*picture, *size, style, action.is_some());
                 add(indent > 0. && indent + image.width() > width, image);
                 return;
             }
@@ -154,7 +159,7 @@ impl<'a> Inline<'a> {
     fn width(&self) -> f32 {
         match self {
             Self::Text(galley) | Self::Link(galley, _) => galley.size().x,
-            Self::Image(_, size, paint) => size.x + paint.borders.margin().sum().x,
+            Self::Image(_, size, paint, _) => size.x + paint.borders.margin().sum().x,
         }
     }
 
@@ -190,15 +195,20 @@ impl<'a> Inline<'a> {
                     });
                 }
             }
-            Self::Image(i, size, paint) => {
+            Self::Image(i, size, paint, linked) => {
                 let frame = egui::Frame::NONE
                     .inner_margin(egui::Margin::from(paint.borders.margin()))
-                    .show(ui, |ui| files.images[*i].draw(ui, *size));
+                    .show(ui, |ui| {
+                        files.images[*i].draw(ui, *size, *linked && trusted)
+                    });
                 paint.borders.draw(
                     ui,
                     frame.response.rect,
                     paint.fg.unwrap_or(egui::Color32::BLACK),
                 );
+                if frame.inner {
+                    return Some(Tag::Action(index.0, index.1));
+                }
             }
         }
         None
