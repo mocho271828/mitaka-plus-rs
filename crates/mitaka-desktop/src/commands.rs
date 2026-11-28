@@ -28,6 +28,7 @@ pub enum Command {
     CameraControls,
     Land,
     Surface,
+    ReloadTerrain,
     Galaxy,
     Export,
     Objects,
@@ -78,6 +79,7 @@ const SETTINGS: &[(Command, &str)] = &[
     (Command::Journey, "天体間飛行…"),
     (Command::Land, "離着陸 (S)"),
     (Command::Surface, "観測地点の地形を表示…"),
+    (Command::ReloadTerrain, "ローカル地形を再読込"),
 ];
 const GROUPS: &[(&str, &[(Command, &str)])] =
     &[("ファイル", FILE), ("表示", DISPLAY), ("操作", SETTINGS)];

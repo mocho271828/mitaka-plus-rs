@@ -100,22 +100,20 @@ impl Site {
     }
 }
 impl super::State {
-    pub(crate) fn update_ground(&mut self, surface: &crate::surface::Surface) {
-        let Some(site) = self
-            .site
-            .as_mut()
-            .filter(|s| s.at_location(surface.body, surface.lat, surface.lon))
-        else {
+    pub(crate) fn landing_site(&self) -> Option<Site> {
+        self.site
+            .or_else(|| self.journey.flight.as_ref().map(|f| f.destination))
+    }
+    pub(crate) fn update_ground(&mut self, ground: Site) {
+        let Some(site) = self.site.as_mut().filter(|s| {
+            s.at_location(ground.body, ground.lat, ground.lon) && s.terrain != ground.terrain
+        }) else {
             return;
         };
-        let terrain = surface.landing_height_m(RADII_KM[site.body]) / 1000.;
-        if site.terrain == terrain {
-            return;
-        }
-        site.update_terrain(terrain);
+        site.update_terrain(ground.terrain);
         if let Some(flight) = &mut self.physical_flight {
             // 原版の update_terrain_offset と同じく、残区間を現在の姿勢から補間する。
-            flight.to.update_terrain(terrain);
+            flight.to.update_terrain(ground.terrain);
             let elapsed = flight.previous.duration_since(flight.started).as_secs_f64();
             flight.seconds = (flight.seconds - elapsed).max(0.);
             flight.started = flight.previous;

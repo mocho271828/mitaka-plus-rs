@@ -48,6 +48,70 @@ pub(crate) fn terrain_file(body: usize) -> Option<&'static str> {
     }
 }
 
+impl crate::App {
+    pub(crate) fn reload_terrain(&mut self) -> io::Result<()> {
+        use crate::{
+            projection::View,
+            solar::{Solar, RADII_KM},
+        };
+        self.solar.surfaces.reload_terrain();
+        let preview = self
+            .surface
+            .take()
+            .filter(|_| self.view == View::Surface)
+            .map(|s| (s.body, s.lat, s.lon, s.azimuth));
+        let Some(data) = &self.data else {
+            return Ok(());
+        };
+        let mut error = None;
+        let mut load = |body, lat, lon| match Surface::load_optional(
+            &data.root,
+            body,
+            lat,
+            lon,
+            self.terrain_amplification,
+        ) {
+            Ok(mesh) => mesh,
+            Err(e) => {
+                error = Some(e);
+                None
+            }
+        };
+        let active = self.motion.landing_site().or(self.solar.flight_site);
+        if let Some(mut site) = active {
+            self.surface = load(site.body, site.lat, site.lon);
+            site.terrain = self
+                .surface
+                .as_ref()
+                .map_or(0., |s| s.landing_height_m(RADII_KM[site.body]) / 1000.);
+            self.motion.update_ground(site);
+            self.solar.update_ground(site, self.jd)?;
+        }
+        if let Some((body, lat, lon, azimuth)) = preview {
+            if active.is_none_or(|s| !s.at_location(body, lat, lon)) {
+                self.surface = load(body, lat, lon);
+            }
+            if let Some(mesh) = &mut self.surface {
+                mesh.azimuth = azimuth;
+            } else {
+                // 表示中の地形がなくなった場合は基準球へ戻る。飛行中のカメラは引き継ぐ。
+                self.view = View::Solar;
+                if active.is_none() {
+                    self.solar.prepare(&data.ephemeris, self.jd)?;
+                    self.solar.stop();
+                    if let Some(center) = self.solar.body_point(body) {
+                        self.solar.camera.target = center;
+                        self.solar.camera.distance = Solar::body_distance(body);
+                    }
+                }
+            }
+        }
+        if let Some(error) = error {
+            return Err(error);
+        }
+        Ok(())
+    }
+}
 impl Surface {
     pub(crate) fn load_optional(
         root: &Path,
