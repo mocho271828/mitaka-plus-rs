@@ -145,7 +145,7 @@ struct App {
     solar: solar::Solar,
     surface: Option<surface::Surface>,
     galaxies: Option<galaxies::Browser>,
-    capture: Option<PathBuf>,
+    capture: Option<capture::Request>,
     canvas_rect: egui::Rect,
     objects: objects::Browser,
     menus: Menus,
@@ -458,13 +458,8 @@ impl App {
             }
             Command::Export => {
                 if self.data.is_some() && self.capture.is_none() {
-                    self.capture = rfd::FileDialog::new()
-                        .set_title("表示を画像に保存")
-                        .set_file_name("Mitaka.png")
-                        .add_filter("PNG", &["png"])
-                        .add_filter("JPEG", &["jpg", "jpeg"])
-                        .add_filter("BMP", &["bmp"])
-                        .save_file();
+                    self.capture = Some(capture::Request::new());
+                    ctx.request_repaint();
                 }
             }
             Command::Info if self.view == View::Solar => self.solar.show_controls = true,
@@ -520,39 +515,27 @@ impl App {
         self.search_message = format!("HIP {hip} を選択しました");
     }
     fn capture_frame(&mut self, ctx: &egui::Context) {
-        if self.capture.is_none() {
+        let Some(request) = &mut self.capture else {
             return;
-        }
-        let image = ctx.input(|i| {
-            i.events.iter().find_map(|e| {
-                if let egui::Event::Screenshot {
-                    viewport_id, image, ..
-                } = e
-                {
-                    if *viewport_id != egui::ViewportId::ROOT {
-                        return None;
-                    }
-                    Some(image.clone())
-                } else {
-                    None
-                }
+        };
+        let Some(result) = request.poll(ctx, self.canvas_rect).transpose() else {
+            return;
+        };
+        self.capture = None;
+        let Some(data) = &self.data else { return };
+        let result = result.and_then(|frame| {
+            frame.save_selected(&data.root, || {
+                rfd::FileDialog::new()
+                    .set_title("表示を画像に保存")
+                    .set_file_name("Mitaka.png")
+                    .add_filter("PNG", &["png"])
+                    .add_filter("JPEG", &["jpg", "jpeg"])
+                    .add_filter("BMP", &["bmp"])
+                    .save_file()
             })
         });
-        if let Some(image) = image {
-            if let (Some(path), Some(data)) = (self.capture.take(), self.data.as_ref()) {
-                if let Err(e) = capture::save(
-                    &image,
-                    &path,
-                    &data.root,
-                    self.canvas_rect,
-                    ctx.pixels_per_point(),
-                ) {
-                    self.error = Some(e.to_string());
-                }
-            }
-        } else {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
-            ctx.request_repaint();
+        if let Err(err) = result {
+            self.error = Some(err.to_string());
         }
     }
     fn panels(&mut self, ctx: &egui::Context) {
