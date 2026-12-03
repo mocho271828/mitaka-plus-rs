@@ -758,7 +758,7 @@ impl Solar {
         } else {
             self.layers.moon_orbit_scale()
         };
-        if self.orbits {
+        if self.orbits && !surface_view {
             let stroke = Stroke::new(0.7_f32, Color32::from_rgb(59, 77, 100));
             for (i, path) in scene.orbits.iter().enumerate() {
                 if earth_moon && i != 9 {
