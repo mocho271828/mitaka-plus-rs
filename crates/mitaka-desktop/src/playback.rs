@@ -416,6 +416,20 @@ impl App {
             }
         }
         self.playback.rate = initial;
+        self.save_session(&path)?;
+        let before = std::fs::read(&path)?;
+        let mut invalid: serde_json::Value = serde_json::from_slice(&before)?;
+        invalid["plus_time"] = serde_json::json!({"step":11,"speed":1,"value_days":1e304});
+        std::fs::write(&path, serde_json::to_vec(&invalid)?)?;
+        if self.restore_session(&path).is_ok() {
+            return Err(std::io::Error::other("換算速度が範囲外のv9を受理しました"));
+        }
+        self.save_session(&path)?;
+        if std::fs::read(&path)? != before {
+            return Err(std::io::Error::other(
+                "v9の復元失敗後に表示状態が変わりました",
+            ));
+        }
         Ok(())
     }
     pub(super) fn clock_controls(&mut self, ui: &mut egui::Ui) {

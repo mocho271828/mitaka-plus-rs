@@ -6,9 +6,9 @@
 
 ## `/vibe-stacking` への引き継ぎ
 
-- 次回の入力は `/vibe-stacking docs/MACOS_PARITY_PLAN_2.md`。現在は計画のみで、全24単位の実装状態は `not-started`。各単位に変更箇所、固定した旧版ソース、独立して試せる合格条件を記載した。
+- 実行した入力は `/vibe-stacking docs/MACOS_PARITY_PLAN_2.md`。計画の合格条件に対する結果と、各ブランチの提出状態は末尾の「第2期の実装・提出記録」に記載した。
 - 検出したバックエンドは `vanilla`。予定ブランチは各見出しの短い名前に `codex/parity2-` を付ける。01の親は `main`、02〜24は一つ前の番号のブランチ。番号は提出順でもあり、各単位は親との差分でレビューできる。実装開始時に `main` が進んでいたら、各項目の再現と既存修正を確認する。
-- 次回実装時の初回提出枠は高優先の01〜06を `submitted-now`、07〜24を `local-only` とする。以降は親から最大6件ずつ繰り上げる。将来のPRタイトルには `(Stacked PR)` を付ける。現時点の提出件数は0件。
+- 初回の提出枠は高優先の01〜06を `submitted-now`、07〜24を `local-only` とする。以降は親から最大6件ずつ繰り上げる。将来のPRタイトルには `(Stacked PR)` を付ける。初回提出はドラフトPR #79〜#84 の6件。
 - 以下の「合格条件」をその単位の独立レビュー条件とする。差分目安は試験を含む追加・削除行の合計。内容の重なる箇所では11がビューの日時表示、15が投影先への合成、13が選択操作、17が情報表示を担当する。指摘は該当単位で修正し、分割・統合が必要なら元の番号と合格条件を保って親と提出範囲を更新する。
 - 自動試験の入力には合成データを使い、各単位で通常の操作入口も1回以上通す。下記の具体的な天体・時刻・表示件数は固定コミットの比較値。実データや旧パネルは利用できる開発機で読み取り専用の照合に使い、通常CIには持ち込まない。[実装方針](../IMPLEMENTATION_POLICY.md)・[データと出典のgate](../policy_gates/data.md)
 
@@ -182,3 +182,43 @@
 2. 該当crateの `cargo test --locked -p mitaka-desktop`、`cargo test --locked -p mitaka-core`、`cargo test --locked -p mitaka-script` を選ぶ。Lua操作は同梱ヘルパーとGUIスモーク、18は実プレーヤーの試験を使う。媒体制御のソース変更時は固定ツールチェーンでJS・Wasmを再生成し `bash tools/media-web.sh --check` を通す。[CIの実行手順](../.github/workflows/ci.yml)
 3. スタック先端で `cargo fmt --all -- --check`、`cargo build --locked --workspace`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo test --locked --workspace` を通す。既存の3 OSの配布GUI、UbuntuのWayland／X11、空のCargoキャッシュからのオフラインビルドの結果を実装コミットに対応付ける。[配布ワークフロー](../.github/workflows/package.yml)
 4. 24単位それぞれに親、実測差分、試験条件と結果を記録する。v9は既存フォーマットを使い、移行作業は不要。原本と許諾表示を保全し、各作業単位でGit状態・差分量と3つのpolicy gateの作業コピーを確認する。実機の結果には実施環境を添え、未検証ならその状態を維持する。[開発規則](../AGENTS.md)・[検証gate](../policy_gates/testing.md)
+
+## 第2期の実装・提出記録
+
+24単位を `main@b69c4c4` から番号順に実装し、各単位を個別のPRにした。親は実装時の依存関係、PR欄はGitHubの提出先を示す。行数は各親に対する追加／削除で、この計画書とバイナリを除く。18は同梱Wasmも更新した。24は時刻ステップの修正を専用の提出ブランチに切り出した。
+
+| 単位 | 実装時の親 | ブランチ（接頭辞 `codex/parity2-`） | PR | 行数 +/− | 個別検証 |
+| --- | --- | --- | --- | ---: | --- |
+| 01 | main | `time-animation` | [#79](https://github.com/mocho271828/mitaka-plus-rs/pull/79) | +92/−18 | 順逆・停止中の日時補間、実LuaでJD 2451549に到達後の再生継続 |
+| 02 | 01 | `reload-selection` | [#80](https://github.com/mocho271828/mitaka-plus-rs/pull/80) | +150/−12 | 再読込の恒星名・星座・惑星軌道の保持と、小天体・衛星の出典照合 |
+| 03 | 02 | `star-name-tables` | [#81](https://github.com/mocho271828/mitaka-plus-rs/pull/81) | +80/−11 | 日本語表のみ・英語表のみのSiriusとv9復元、表の優先順・消失HIPの拒否 |
+| 04 | 03 | `flight-zoom` | [#82](https://github.com/mocho271828/mitaka-plus-rs/pull/82) | +53/−14 | 離陸中に2 AUへ切替、即時・補間ズームと無効な距離の拒否 |
+| 05 | 04 | `planet-tracking` | [#83](https://github.com/mocho271828/mitaka-plus-rs/pull/83) | +89/−1 | 火星をズームした翌日の中心座標、ブラウザと地球・月の追従 |
+| 06 | 05 | `surface-input` | [#84](https://github.com/mocho271828/mitaka-plus-rs/pull/84) | +101/−27 | 月面の高度2→4 m、視野45°、右ドラッグ後の方位353° |
+| 07 | 06 | `signed-rate` | [#85](https://github.com/mocho271828/mitaka-plus-rs/pull/85) | +56/−9 | 通常再生の方向と倍率変更、±3600倍のv9保存・停止復元 |
+| 08 | 07 | `html-image-links` | [#86](https://github.com/mocho271828/mitaka-plus-rs/pull/86) | +115/−19 | 旧CP932パネルと合成文書の画像・文字クリック、文書の実行許可 |
+| 09 | 08 | `surface-orbits` | [#87](https://github.com/mocho271828/mitaka-plus-rs/pull/87) | +48/−4 | 月面の惑星・月軌道が0本、宇宙へ戻って再表示 |
+| 10 | 09 | `orbit-clipping` | [#88](https://github.com/mocho271828/mitaka-plus-rs/pull/88) | +75/−28 | CF96の地球軌道90→91を両方向に投影し、画面両端が旧版の1 px以内 |
+| 11 | 10 | `local-calendar` | [#89](https://github.com/mocho271828/mitaka-plus-rs/pull/89) | +112/−12 | UTC+09:00の小数秒入力、日またぎと不正な暦日、主画面のJD表示 |
+| 12 | 11 | `playback-boundary` | [#90](https://github.com/mocho271828/mitaka-plus-rs/pull/90) | +65/−17 | 暦表の両端でLuaから外向きの開始を拒否し、内向きは受理 |
+| 13 | 12 | `browser-select` | [#91](https://github.com/mocho271828/mitaka-plus-rs/pull/91) | +253/−47 | 行・選択・中央表示をポインターで操作し、恒星と地球のビューと構図を照合。月への飛行中に火星を選択しても月に到着する回帰試験 |
+| 14 | 13 | `observer-apply` | [#92](https://github.com/mocho271828/mitaka-plus-rs/pull/92) | +155/−52 | 地点移動中の手動適用と以後の座標、範囲外・地球以外の地点の拒否 |
+| 15 | 14 | `projector-overlay` | [#93](https://github.com/mocho271828/mitaka-plus-rs/pull/93) | +81/−19 | 地平図・太陽系のJDを主・投影で各1→0件、投影先ポインターと暗転の重ね順 |
+| 16 | 15 | `capture-instant` | [#94](https://github.com/mocho271828/mitaka-plus-rs/pull/94) | +183/−79 | 要求時の画面と矩形をPNG/JPEG/BMPで保存。取消と失敗を検査 |
+| 17 | 16 | `deep-sky-info` | [#95](https://github.com/mocho271828/mitaka-plus-rs/pull/95) | +285/−16 | NGC/IC・SDSSの選択情報と未選択時の情報表示を検査。恒星から惑星へ選び直したときの情報更新 |
+| 18 | 17 | `media-error` | [#96](https://github.com/mocho271828/mitaka-plus-rs/pull/96) | +75/−5 | 破損MP4と非対応WMV2の理由をmacOSで取得し、正常なWAV・MP4へ切替 |
+| 19 | 18 | `grid-labels` | [#97](https://github.com/mocho271828/mitaka-plus-rs/pull/97) | +151/−27 | 800×600の赤道格子24件・地平格子20件、黄道の凡例と全オフ0件 |
+| 20 | 19 | `console-results` | [#98](https://github.com/mocho271828/mitaka-plus-rs/pull/98) | +106/−23 | 実Luaでprint=nil、多値・非UTF-8・8,192バイト境界と__tostring失敗 |
+| 21 | 20 | `magnitude-range` | [#99](https://github.com/mocho271828/mitaka-plus-rs/pull/99) | +171/−10 | 恒星・NGC/ICの等級上限、実カタログのIC 2870（18等）まで照合 |
+| 22 | 21 | `reload-terrain` | [#100](https://github.com/mocho271828/mitaka-plus-rs/pull/100) | +235/−35 | 地形の追加・更新・削除後の標高と球面、日時・選択の保持 |
+| 23 | 22 | `render-info` | [#101](https://github.com/mocho271828/mitaka-plus-rs/pull/101) | +102/−0 | 実データの全天図・地平図・太陽系の表示値、未読込時の診断 |
+| 24 | 23 | `session-rate-validation` | [#102](https://github.com/mocho271828/mitaka-plus-rs/pull/102) | +37/−1 | v9の巨大ステップで±1の換算は拒否、0は受理。復元失敗前後の状態を照合 |
+
+### 検証対象のコミットと環境
+
+- 07〜24のレビュー修正を含む製品コード（`crates/` のGit tree `f0f1fb2`）をApple Siliconで確認した。ワークスペースのfmt・build・Clippy、通常試験164件、実プレーヤーを除く条件付き試験41件が成功した。
+- 初回6件の各PRで、macOS・Windows・Ubuntuのワークスペース検証が成功した。提出窓の先端 `16b7b0a` では3 OSの配布ワークフローも全件成功した。対象は展開したGUI・Lua・メディアヘルパー、UbuntuのWayland／X11と空のCargoキャッシュからのビルド。[3 OSの配布CI](https://github.com/mocho271828/mitaka-plus-rs/actions/runs/46160389509)
+- 24番の製品コード（`5a70a9a`、`crates/` のGit tree `da9a8a6`）をApple Siliconで検証した。fmt・build・Clippy、通常162件、実プレーヤーを除く条件付き41件、同梱JS・Wasmの再生成照合が成功。展開したmacOS Universal配布物から実データ117,956星の主画面・投影画面とLuaヘルパーを確認し、ソース配布物の再展開後に空のCargoキャッシュで `cargo build --workspace --frozen` が完走した。全24単位の判定は `temp_gates/` に保存した。
+- このスタックを共有デスクトップで再検証するときは、実データとCLIヘルパーを用意し、条件付き試験は `cargo test --locked --workspace -- --ignored --test-threads=1 --skip real_player_controls_the_selected_handle` で実行する。現行のmacOS版はネイティブウィンドウを前面に出すため、GUIスモークと実プレーヤー試験はCIまたは独立した表示セッションで実行する。
+- 11と15を合わせた描画では、JD 2451545.12500を切り替えてPNGを比較した。地平図のJD欄は主画面で1,104画素、投影先で813画素が変化し、太陽系では各1,103画素、812画素が変化した。同じ高さの隣接領域は全て差分0画素だった。
+- 18の破損素材はmacOSでデコーダーエラーを返した。24番の展開済み配布物ではWAVが48,000/96,000、MP4が45/90フレーム（ともに3.0秒）へ移動した。一方、開発ビルドでは5/90で停止したMP4を45/90へ送った後に90/90のままタイムアウトした。シークの不安定さは未解決で、実行結果を分けて記録した。
