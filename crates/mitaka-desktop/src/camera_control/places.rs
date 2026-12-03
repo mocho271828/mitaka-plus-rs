@@ -127,7 +127,7 @@ impl App {
             _ => Some([self.latitude, self.longitude]),
         }
         .ok_or("観測地点がありません")?;
-        self.solar.selected = body;
+        self.solar.set_selected_body(body);
         self.motion.target = None;
         self.motion.place = Some(Move {
             from,
