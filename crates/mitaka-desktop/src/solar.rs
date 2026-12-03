@@ -259,6 +259,7 @@ impl SolarCamera {
     }
 }
 struct Flight {
+    body: usize,
     start: Instant,
     source: SolarCamera,
     duration: f64,
@@ -345,6 +346,11 @@ impl Solar {
             .chain(self.surfaces.warnings())
     }
 
+    pub(crate) fn set_selected_body(&mut self, body: usize) {
+        self.selected = body;
+        self.sky_selection = None;
+    }
+
     pub fn prepare(&mut self, system: &Cf96Ephemeris, jd: f64) -> io::Result<()> {
         if self.scene.as_ref().is_none_or(|s| s.jd != jd) {
             self.scene = Some(Scene::load(system, jd)?);
@@ -428,7 +434,7 @@ impl Solar {
             self.stop();
             self.camera.distance = Self::body_distance(body);
         }
-        self.selected = body;
+        self.set_selected_body(body);
         self.tracking = Tracking::Body;
         self.camera.target = dest;
         Ok(())
@@ -564,10 +570,32 @@ impl Solar {
     pub fn start_flight(&mut self) {
         self.stop();
         self.flight = Some(Flight {
+            body: self.selected,
             start: Instant::now(),
             source: self.camera,
             duration: 3.,
         });
+    }
+    fn tick_body_camera(&mut self, now: Instant) {
+        let Some(scene) = &self.scene else { return };
+        if let Some(flight) = &self.flight {
+            let dest = scene.bodies[flight.body];
+            let time = (now.duration_since(flight.start).as_secs_f64() / flight.duration).min(1.);
+            let f = (1. - (time * std::f64::consts::PI).cos()) * 0.5;
+            self.camera.target = plus(scale(flight.source.target, 1. - f), scale(dest, f));
+            let end = RADII_KM[flight.body] / KM_PER_AU * 9.;
+            self.camera.distance = ((1. - f) * flight.source.distance.ln() + f * end.ln()).exp();
+            if time >= 1. {
+                self.tracking = if self.selected == flight.body {
+                    Tracking::Body
+                } else {
+                    Tracking::None
+                };
+                self.flight = None;
+            }
+        } else if self.tracking == Tracking::Body {
+            self.camera.target = scene.bodies[self.selected];
+        }
     }
     pub fn stop(&mut self) {
         self.tracking = Tracking::None;
@@ -583,17 +611,18 @@ impl Solar {
         egui::Window::new("太陽系の天体と飛行")
             .open(&mut open)
             .show(ctx, |ui| {
-                let before = self.selected;
                 egui::ComboBox::from_label("天体")
                     .selected_text(NAMES[self.selected])
                     .show_ui(ui, |ui| {
                         for (i, name) in NAMES.iter().enumerate() {
-                            ui.selectable_value(&mut self.selected, i, *name);
+                            if ui.selectable_label(self.selected == i, *name).clicked() {
+                                if self.selected != i {
+                                    self.stop();
+                                }
+                                self.set_selected_body(i);
+                            }
                         }
                     });
-                if before != self.selected {
-                    self.stop();
-                }
                 ui.horizontal(|ui| {
                     if ui.button("選択天体へ飛行").clicked() {
                         self.start_flight();
@@ -735,26 +764,14 @@ impl Solar {
             ui.ctx().request_repaint();
         }
         self.keep_earth_moon_camera_outside_bodies();
+        self.tick_body_camera(Instant::now());
+        if self.flight.is_some() {
+            ui.ctx().request_repaint();
+        }
         let scene = self
             .scene
             .as_ref()
             .expect("current dates are loaded before use");
-        let dest = scene.bodies[self.selected];
-        if let Some(flight) = &self.flight {
-            let time = (flight.start.elapsed().as_secs_f64() / flight.duration).min(1.);
-            let f = (1. - (time * std::f64::consts::PI).cos()) * 0.5;
-            self.camera.target = plus(scale(flight.source.target, 1. - f), scale(dest, f));
-            let end = RADII_KM[self.selected] / KM_PER_AU * 9.;
-            self.camera.distance = ((1. - f) * flight.source.distance.ln() + f * end.ln()).exp();
-            if time >= 1. {
-                self.flight = None;
-                self.tracking = Tracking::Body;
-            } else {
-                ui.ctx().request_repaint();
-            }
-        } else if self.tracking == Tracking::Body {
-            self.camera.target = dest;
-        }
         self.sky_background.paint(
             &painter,
             rect,
@@ -965,11 +982,10 @@ impl Solar {
             }
         }
         if let Some(i) = pick {
-            self.sky_selection = None;
             if !earth_moon {
                 self.stop();
             }
-            self.selected = i;
+            self.set_selected_body(i);
             ui.ctx().request_repaint();
         }
         Ok(())
@@ -1001,6 +1017,90 @@ pub(crate) fn clip_line(rect: Rect, a: Pos2, b: Pos2) -> Option<[Pos2; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choosing_a_planet_in_the_panel_clears_the_previous_star() {
+        let ctx = egui::Context::default();
+        let mut solar = Solar {
+            show_controls: true,
+            sky_selection: Some(sky::Selection::Star(32349)),
+            ..Default::default()
+        };
+        let mut frame = |events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(900., 800.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    solar.panel(ctx);
+                },
+            )
+        };
+        frame(vec![]);
+        for label in [NAMES[0], NAMES[4]] {
+            let output = frame(vec![]);
+            let pos = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => {
+                        Some(text.pos + text.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .expect(label);
+            for pressed in [true, false] {
+                frame(vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ]);
+            }
+        }
+        assert_eq!(solar.selected, 4);
+        assert_eq!(solar.sky_selection, None);
+    }
+
+    #[test]
+    fn flight_keeps_its_destination_when_the_browser_selection_changes() {
+        let mut bodies = [[0.; 3]; 11];
+        bodies[4] = [4., 0., 0.];
+        bodies[10] = [0., 2., 0.];
+        let mut solar = Solar {
+            scene: Some(Scene {
+                jd: crate::J2000,
+                bodies,
+                orbits: vec![],
+                jupiter_casters: vec![],
+                eclipse_warnings: vec![],
+                satellite_positions_checked: true,
+            }),
+            selected: 10,
+            ..Default::default()
+        };
+        solar.start_flight();
+        let start = solar.flight.as_ref().unwrap().start;
+        solar.selected = 4;
+        solar.tick_body_camera(start + std::time::Duration::from_millis(1500));
+        assert!(solar.flying());
+        assert_eq!(solar.camera.target[0], 0.);
+        assert!((solar.camera.target[1] - 1.).abs() < 1e-12);
+        solar.tick_body_camera(start + std::time::Duration::from_secs(3));
+        assert!(!solar.flying());
+        assert_eq!(solar.camera.target, bodies[10]);
+        let distance = RADII_KM[10] / KM_PER_AU * 9.;
+        assert!((solar.camera.distance - distance).abs() < 1e-12);
+        solar.tick_body_camera(start + std::time::Duration::from_secs(4));
+        assert_eq!(solar.camera.target, bodies[10]);
+        assert_eq!(solar.selected, 4);
+    }
+
     #[test]
     fn orbit_stroke_clips_the_near_plane_in_either_direction() {
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800., 600.));
