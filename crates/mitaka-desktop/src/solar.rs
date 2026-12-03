@@ -338,6 +338,11 @@ impl Default for Solar {
     }
 }
 impl Solar {
+    pub(crate) fn set_selected_body(&mut self, body: usize) {
+        self.selected = body;
+        self.sky_selection = None;
+    }
+
     pub fn prepare(&mut self, system: &Cf96Ephemeris, jd: f64) -> io::Result<()> {
         if self.scene.as_ref().is_none_or(|s| s.jd != jd) {
             self.scene = Some(Scene::load(system, jd)?);
@@ -421,7 +426,7 @@ impl Solar {
             self.stop();
             self.camera.distance = Self::body_distance(body);
         }
-        self.selected = body;
+        self.set_selected_body(body);
         self.tracking = Tracking::Body;
         self.camera.target = dest;
         Ok(())
@@ -578,17 +583,18 @@ impl Solar {
         egui::Window::new("太陽系の天体と飛行")
             .open(&mut open)
             .show(ctx, |ui| {
-                let before = self.selected;
                 egui::ComboBox::from_label("天体")
                     .selected_text(NAMES[self.selected])
                     .show_ui(ui, |ui| {
                         for (i, name) in NAMES.iter().enumerate() {
-                            ui.selectable_value(&mut self.selected, i, *name);
+                            if ui.selectable_label(self.selected == i, *name).clicked() {
+                                if self.selected != i {
+                                    self.stop();
+                                }
+                                self.set_selected_body(i);
+                            }
                         }
                     });
-                if before != self.selected {
-                    self.stop();
-                }
                 ui.horizontal(|ui| {
                     if ui.button("選択天体へ飛行").clicked() {
                         self.start_flight();
@@ -960,11 +966,10 @@ impl Solar {
             }
         }
         if let Some(i) = pick {
-            self.sky_selection = None;
             if !earth_moon {
                 self.stop();
             }
-            self.selected = i;
+            self.set_selected_body(i);
             ui.ctx().request_repaint();
         }
         Ok(())
@@ -996,6 +1001,56 @@ pub(crate) fn clip_line(rect: Rect, a: Pos2, b: Pos2) -> Option<[Pos2; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choosing_a_planet_in_the_panel_clears_the_previous_star() {
+        let ctx = egui::Context::default();
+        let mut solar = Solar {
+            show_controls: true,
+            sky_selection: Some(sky::Selection::Star(32349)),
+            ..Default::default()
+        };
+        let mut frame = |events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(900., 800.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    solar.panel(ctx);
+                },
+            )
+        };
+        frame(vec![]);
+        for label in [NAMES[0], NAMES[4]] {
+            let output = frame(vec![]);
+            let pos = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => {
+                        Some(text.pos + text.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .expect(label);
+            for pressed in [true, false] {
+                frame(vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ]);
+            }
+        }
+        assert_eq!(solar.selected, 4);
+        assert_eq!(solar.sky_selection, None);
+    }
+
     #[test]
     fn orbit_stroke_clips_the_near_plane_in_either_direction() {
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800., 600.));

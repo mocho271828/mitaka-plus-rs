@@ -555,7 +555,7 @@ impl App {
                 {
                     if self.view == View::Sky {
                         self.view = if ascend { View::Horizon } else { View::Solar };
-                        self.solar.selected = 3;
+                        self.solar.set_selected_body(3);
                     }
                     if self.view == View::Solar && !matches!(self.solar.selected, 3 | 4) {
                         return Err("このモードの切替は地球で利用できます".into());

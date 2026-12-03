@@ -169,7 +169,8 @@ impl App {
         self.solar.camera.yaw = num(camera, "yaw_deg");
         self.solar.camera.pitch = num(camera, "pitch_deg");
         self.solar.camera.roll = num(camera, "roll_deg");
-        self.solar.selected = num(v, "selected_body") as usize;
+        self.solar
+            .set_selected_body(num(v, "selected_body") as usize);
         self.sky = Camera {
             longitude: num(&v["sky_viewport"], "center_ra_deg"),
             latitude: num(&v["sky_viewport"], "center_dec_deg"),
