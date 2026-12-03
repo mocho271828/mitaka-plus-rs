@@ -96,16 +96,12 @@ pub struct Terrain {
 impl Terrain {
     pub fn open(path: &Path) -> io::Result<Self> {
         let mut options = OpenOptions::new();
+        // Windowsでも表示中の地形を外部で更新・削除できるよう、既定の共有モードを使う。
         options.read(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            options.share_mode(1);
         }
         let mut file = options.open(path)?;
         let revision = Revision::from(file.metadata()?)?;
