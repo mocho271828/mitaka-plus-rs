@@ -185,6 +185,11 @@ impl Surfaces {
         let y = (((p.y - key.tile.top()) / key.tile.height()) * h as f32) as usize;
         ground[y.min(h - 1) * w + x.min(w - 1)]
     }
+    pub(super) fn has_texture(&mut self, body: usize, root: &Path) -> bool {
+        let name = TEXTURE_NAMES[body];
+        self.get(name, root);
+        self.files[name].is_ok()
+    }
     fn get(&mut self, name: &'static str, root: &Path) {
         self.files.entry(name).or_insert_with(|| {
             let path = root.with_file_name("textures").join(format!("{name}.jpg"));

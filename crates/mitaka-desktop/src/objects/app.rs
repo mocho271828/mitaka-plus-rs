@@ -70,7 +70,7 @@ impl App {
                 self.selected = None;
                 if matches!(self.view, View::Solar | View::Surface) || id == 3 {
                     if action == Action::Select {
-                        self.solar.selected = id;
+                        self.solar.set_selected_body(id);
                         if self.view != View::Surface {
                             self.view = View::Solar;
                         }
