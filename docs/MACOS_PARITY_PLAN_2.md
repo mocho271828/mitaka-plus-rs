@@ -210,13 +210,13 @@
 | 19 | 18 | `grid-labels` | [#97](https://github.com/mocho271828/mitaka-plus-rs/pull/97) | +151/−27 | 800×600の赤道格子24件・地平格子20件、黄道の凡例と全オフ0件 |
 | 20 | 19 | `console-results` | [#98](https://github.com/mocho271828/mitaka-plus-rs/pull/98) | +106/−23 | 実Luaでprint=nil、多値・非UTF-8・8,192バイト境界と__tostring失敗 |
 | 21 | 20 | `magnitude-range` | [#99](https://github.com/mocho271828/mitaka-plus-rs/pull/99) | +171/−10 | 恒星・NGC/ICの等級上限、実カタログのIC 2870（18等）まで照合 |
-| 22 | 21 | `reload-terrain` | [#100](https://github.com/mocho271828/mitaka-plus-rs/pull/100) | +234/−30 | 地形の追加・更新・削除後の標高と球面、日時・選択の保持 |
+| 22 | 21 | `reload-terrain` | [#100](https://github.com/mocho271828/mitaka-plus-rs/pull/100) | +235/−35 | 地形の追加・更新・削除後の標高と球面、日時・選択の保持 |
 | 23 | 22 | `render-info` | [#101](https://github.com/mocho271828/mitaka-plus-rs/pull/101) | +102/−0 | 実データの全天図・地平図・太陽系の表示値、未読込時の診断 |
 | 24 | 23 | `session-rate-validation` | [#102](https://github.com/mocho271828/mitaka-plus-rs/pull/102) | +37/−1 | v9の巨大ステップで±1の換算は拒否、0は受理。復元失敗前後の状態を照合 |
 
 ### 検証対象のコミットと環境
 
-- 07〜24のレビュー修正を含む製品コード（`crates/` のGit tree `585aea8`）をApple Siliconで確認した。ワークスペースのfmt・build・Clippy、通常試験164件、実プレーヤーを除く条件付き試験41件が成功した。
+- 07〜24のレビュー修正を含む製品コード（`crates/` のGit tree `f0f1fb2`）をApple Siliconで確認した。ワークスペースのfmt・build・Clippy、通常試験164件、実プレーヤーを除く条件付き試験41件が成功した。
 - 初回6件の各PRで、macOS・Windows・Ubuntuのワークスペース検証が成功した。提出窓の先端 `16b7b0a` では3 OSの配布ワークフローも全件成功した。対象は展開したGUI・Lua・メディアヘルパー、UbuntuのWayland／X11と空のCargoキャッシュからのビルド。[3 OSの配布CI](https://github.com/mocho271828/mitaka-plus-rs/actions/runs/46160389509)
 - 24番の製品コード（`5a70a9a`、`crates/` のGit tree `da9a8a6`）をApple Siliconで検証した。fmt・build・Clippy、通常162件、実プレーヤーを除く条件付き41件、同梱JS・Wasmの再生成照合が成功。展開したmacOS Universal配布物から実データ117,956星の主画面・投影画面とLuaヘルパーを確認し、ソース配布物の再展開後に空のCargoキャッシュで `cargo build --workspace --frozen` が完走した。全24単位の判定は `temp_gates/` に保存した。
 - このスタックを共有デスクトップで再検証するときは、実データとCLIヘルパーを用意し、条件付き試験は `cargo test --locked --workspace -- --ignored --test-threads=1 --skip real_player_controls_the_selected_handle` で実行する。現行のmacOS版はネイティブウィンドウを前面に出すため、GUIスモークと実プレーヤー試験はCIまたは独立した表示セッションで実行する。
