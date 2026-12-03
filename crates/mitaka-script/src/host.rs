@@ -12,7 +12,7 @@ use std::{
 };
 
 const FRAME_LIMIT: usize = 65_536;
-const LOG_LIMIT: usize = 8192;
+pub(crate) const LOG_LIMIT: usize = 8192;
 // 上限をまたぐUTF-8文字が元のログで完結しているか、最大3バイト先まで確認する。
 const LOG_LOOKAHEAD_LIMIT: usize = LOG_LIMIT + 3;
 pub type SharedHost = Rc<RefCell<Stream>>;
@@ -64,6 +64,11 @@ pub(crate) fn request(host: &SharedHost, msg: Value) -> mlua::Result<Value> {
         )),
         None => Err(Error::runtime("invalid host reply")),
     }
+}
+
+pub(crate) fn log(host: &SharedHost, text: &str) -> mlua::Result<()> {
+    request(host, json!({"op":"log","text":text}))?;
+    Ok(())
 }
 
 pub fn complete(host: &SharedHost, ok: bool, message: &str) -> io::Result<()> {
@@ -312,8 +317,7 @@ pub fn install(lua: &Lua, host: Option<&SharedHost>) -> mlua::Result<()> {
             } else {
                 "[non-UTF-8 output]"
             };
-            request(&host, json!({"op":"log","text":text}))?;
-            Ok(())
+            log(&host, text)
         })?,
     )
 }
