@@ -218,6 +218,10 @@ impl SolarCamera {
             );
         xy.is_finite().then_some((xy, depth))
     }
+    fn visible_segment(self, a: Point, b: Point, rect: Rect) -> Option<[Pos2; 2]> {
+        let [(a, _), (b, _)] = self.project_segment(a, b, rect)?;
+        clip_line(rect, a, b)
+    }
     pub(crate) fn project_segment(
         self,
         a: Point,
@@ -764,34 +768,20 @@ impl Solar {
                 if earth_moon && i != 9 {
                     continue;
                 }
-                for segment in path.windows(2) {
-                    if let (Some((a, _)), Some((b, _))) = (
-                        self.camera.project(
-                            if i == 9 {
-                                plus(
-                                    scene.bodies[3],
-                                    scale(minus(segment[0], scene.bodies[3]), moon_scale),
-                                )
-                            } else {
-                                segment[0]
-                            },
-                            rect,
-                        ),
-                        self.camera.project(
-                            if i == 9 {
-                                plus(
-                                    scene.bodies[3],
-                                    scale(minus(segment[1], scene.bodies[3]), moon_scale),
-                                )
-                            } else {
-                                segment[1]
-                            },
-                            rect,
-                        ),
-                    ) {
-                        if let Some([a, b]) = clip_line(rect.expand(1.), a, b) {
-                            painter.line_segment([a, b], stroke);
-                        }
+                let display_position = |position| {
+                    if i == 9 {
+                        plus(
+                            scene.bodies[3],
+                            scale(minus(position, scene.bodies[3]), moon_scale),
+                        )
+                    } else {
+                        position
+                    }
+                };
+                for pair in path.windows(2) {
+                    let [a, b] = [display_position(pair[0]), display_position(pair[1])];
+                    if let Some(line) = self.camera.visible_segment(a, b, rect) {
+                        painter.line_segment(line, stroke);
                     }
                 }
             }
@@ -972,6 +962,63 @@ pub(crate) fn clip_line(rect: Rect, a: Pos2, b: Pos2) -> Option<[Pos2; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn orbit_stroke_clips_the_near_plane_in_either_direction() {
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800., 600.));
+        let camera = SolarCamera {
+            distance: 1.,
+            yaw: 0.,
+            pitch: 0.,
+            ..Default::default()
+        };
+        let visible = [0., 0., 0.];
+        let ahead = [0., 0.1, 0.];
+        let behind = [2., 1., 0.];
+        assert_eq!(
+            camera.visible_segment(visible, ahead, rect),
+            Some([
+                camera.project(visible, rect).unwrap().0,
+                camera.project(ahead, rect).unwrap().0
+            ])
+        );
+        assert!(camera.visible_segment(behind, [3., 1., 0.], rect).is_none());
+        let line = camera.visible_segment(visible, behind, rect).unwrap();
+        let backwards = camera.visible_segment(behind, visible, rect).unwrap();
+        assert_eq!(line[0], rect.center());
+        assert!(line[1].distance(rect.right_center()) < 1.);
+        assert!(line[0].distance(backwards[1]) < 1. && line[1].distance(backwards[0]) < 1.);
+    }
+
+    #[test]
+    #[ignore = "利用者の CF96 暦表"]
+    fn earth_orbit_crosses_the_view_from_the_moon() {
+        let root = std::path::PathBuf::from(std::env::var_os("MITAKA_DATA_ROOT").unwrap());
+        let eph = Cf96Ephemeris::load(&root.join("cf96.dat")).unwrap();
+        let mut solar = Solar::default();
+        solar.prepare_visible_scene(&eph, &root, 2451546.).unwrap();
+        solar.approach(10).unwrap();
+        solar.camera.yaw = 330.;
+        solar.camera.pitch = 0.;
+        let path = &solar.scene.as_ref().unwrap().orbits[2];
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800., 600.));
+        // f9fe624 の project_solar_segment 出力を800×600の画面端で切った座標。
+        for (a, b, expected) in [
+            (90, 91, [Pos2::new(800., 395.976), Pos2::new(0., 323.662)]),
+            (91, 90, [Pos2::new(0., 323.662), Pos2::new(800., 395.976)]),
+        ] {
+            let line = solar
+                .camera
+                .visible_segment(path[a], path[b], rect)
+                .unwrap();
+            for (actual, reference) in line.into_iter().zip(expected) {
+                assert!(
+                    actual.distance(reference) < 1.,
+                    "{actual:?} vs {reference:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn camera_projects_target_and_culls_behind_eye() {
         let c = SolarCamera::default();
