@@ -544,6 +544,18 @@ Renderer.lineSmooth=false
 Renderer.pointSmooth=false
 assert(not Renderer.textSmooth and not Renderer.lineSmooth)
 local saved = Time.JD
+local initial_step = Time.step
+Time.step = 0
+for _, edge in ipairs({{last_jd,1}, {first_jd,-1}}) do
+    Time.JD = edge[1]
+    assert(not pcall(function() Time.speed = edge[2] end))
+    assert(Time.speed == 0 and Time.JD == edge[1])
+    Time.speed = -edge[2]
+    assert(Time.speed == -edge[2])
+    Time.speed = 0
+end
+Time.JD = saved
+Time.step = initial_step
 if check_month_end then
     local step = Time.step
     Time.JD = 2460341.5 - 0.25 / 86400
@@ -654,7 +666,7 @@ print('camera-check-complete')
         } else {
             std::borrow::Cow::Owned(check.replace("Star.Sirius", "Planet.Mars"))
         };
-        let check = format!("local check_2000_dates, check_month_end = {check_2000_dates}, {check_month_end}\n{check}");
+        let check = format!("local first_jd, last_jd = {first}, {last}\nlocal check_2000_dates, check_month_end = {check_2000_dates}, {check_month_end}\n{check}");
         let file = local_source(dir.path(), &check)?;
         self.scripts.launch(file, false, root, dir, ctx);
         Ok(())
