@@ -156,6 +156,7 @@ impl App {
         self.playback = Default::default();
         self.apply_display_settings(v, display);
         self.scripts.cancel();
+        self.observer_input = None;
         self.solar.stop();
         self.set_date(jd);
         self.camera_extras_after_restore(camera, restored_site);

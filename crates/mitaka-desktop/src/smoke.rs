@@ -175,6 +175,7 @@ impl Smoke {
                 super::data_loading::check_switch(app, ctx)?;
                 super::preferences::check_restart(app)?;
                 app.check_saved_rate()?;
+                app.check_observer_apply()?;
                 check_date_limits(app)?;
                 app.view = View::Sky;
                 app.projector.open = true;

@@ -135,10 +135,13 @@ impl State {
         self.place_name = None;
         solar.stop();
     }
-    fn stop_horizon_animations(&mut self) {
+    pub(crate) fn cancel_place(&mut self) {
         if self.place.take().is_some() {
             self.place_name = None;
         }
+    }
+    fn stop_horizon_animations(&mut self) {
+        self.cancel_place();
         self.target = None;
         self.turn = None;
         self.az = None;

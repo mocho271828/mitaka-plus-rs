@@ -51,6 +51,7 @@ impl App {
     pub(super) fn load_data(&mut self, root: PathBuf, ctx: &egui::Context) {
         // 残った IPC 要求も受信端ごと破棄し、旧スクリプトの変更を次のデータへ持ち越さない。
         self.scripts.cancel();
+        self.observer_input = None;
         self.playback.stop();
         self.motion.stop_motion(&mut self.solar);
         self.objects.stop_tracking();

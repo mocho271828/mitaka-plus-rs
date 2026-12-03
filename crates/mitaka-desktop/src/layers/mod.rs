@@ -97,43 +97,6 @@ impl LayerOptions {
     pub fn shows(&self, id: &[u8]) -> bool {
         self.show_all_constellations != self.exceptions.contains(id)
     }
-    pub fn place_ui(
-        &mut self,
-        ui: &mut egui::Ui,
-        data: Option<&crate::catalog::SkyData>,
-        latitude: &mut f64,
-        longitude: &mut f64,
-    ) {
-        if let Some(data) = data {
-            let title = data
-                .layers
-                .places
-                .places
-                .iter()
-                .find(|p| p.id == self.observer)
-                .map(|p| decode(&p.name))
-                .unwrap_or("緯度・経度を入力".into());
-            egui::ComboBox::from_label("観測地点")
-                .selected_text(title)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.observer, vec![], "緯度・経度を入力");
-                    for place in &data.layers.places.places {
-                        let row = format!("{}  ({})", decode(&place.name), decode(&place.id));
-                        if ui
-                            .add_enabled(
-                                place.earth(),
-                                egui::SelectableLabel::new(self.observer == place.id, row),
-                            )
-                            .clicked()
-                        {
-                            self.observer = place.id.clone();
-                            *latitude = place.latitude;
-                            *longitude = place.longitude_signed();
-                        }
-                    }
-                });
-        }
-    }
     pub fn ui(&mut self, ui: &mut egui::Ui, data: Option<&crate::catalog::SkyData>) {
         ui.collapsing("距離目盛と描画品質", |ui| {
             ui.checkbox(&mut self.circle_scales, "距離目盛（円）");
