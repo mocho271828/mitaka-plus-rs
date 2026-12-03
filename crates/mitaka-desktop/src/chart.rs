@@ -214,16 +214,7 @@ impl Chart<'_> {
             if !self.rect.contains(p) {
                 continue;
             }
-            let warmth = star.bv.clamp(0., 1.6) / 1.6;
-            let (radius, opacity) = options.layers.point_style(star.magnitude);
-            let opacity = opacity * fade;
-            let color = Color32::from_rgba_unmultiplied(
-                ((0.78 + 0.22 * warmth) * 255.) as u8,
-                ((0.87 - 0.12 * warmth) * 255.) as u8,
-                ((1. - 0.4 * warmth) * 255.) as u8,
-                (opacity * 255.) as u8,
-            );
-            painter.circle_filled(p, radius, color);
+            let radius = options.layers.paint_star(painter, p, star, fade);
             if options.layers.marking == 1 && star.is_double
                 || options.layers.marking == 2 && data.layers.hosts.contains(&star.hip)
             {

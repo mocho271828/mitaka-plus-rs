@@ -165,15 +165,7 @@ impl Sky<'_> {
             let object = Selection::Star(s.hip);
             let mut painted = false;
             if self.apparent {
-                let (radius, alpha) = self.layers.point_style(s.magnitude);
-                let warm = s.bv.clamp(0., 1.6) / 1.6;
-                let color = Color32::from_rgba_unmultiplied(
-                    ((0.78 + 0.22 * warm) * 255.) as u8,
-                    ((0.87 - 0.12 * warm) * 255.) as u8,
-                    ((1. - 0.4 * warm) * 255.) as u8,
-                    (alpha * 255.) as u8,
-                );
-                painter.circle_filled(pos, radius, color);
+                let radius = self.layers.paint_star(painter, pos, s, 1.);
                 if self.layers.marking == 1 && s.is_double
                     || self.layers.marking == 2 && self.data.layers.hosts.contains(&s.hip)
                 {
