@@ -339,6 +339,13 @@ impl Default for Solar {
     }
 }
 impl Solar {
+    pub(super) fn render_warnings(&self) -> impl Iterator<Item = &str> {
+        self.scene
+            .iter()
+            .flat_map(|s| s.eclipse_warnings.iter().map(String::as_str))
+            .chain(self.surfaces.warnings())
+    }
+
     pub(crate) fn set_selected_body(&mut self, body: usize) {
         self.selected = body;
         self.sky_selection = None;

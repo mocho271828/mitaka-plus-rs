@@ -405,6 +405,27 @@ impl Smoke {
                 }
             }
         }
+        if let Some(expected) = match scene {
+            Scene::Sky => Some("J2000 赤道座標"),
+            Scene::Horizon => Some("地平座標"),
+            Scene::Solar => Some("J2000 黄道座標"),
+            _ => None,
+        } {
+            app.execute(crate::commands::Command::RenderInfo, ctx);
+            if !app.show_render_info || !app.render_description().contains(expected) {
+                return Err(io::Error::other("ビューの描画情報を表示できません"));
+            }
+            if scene == Scene::Sky {
+                let data = app.data.take();
+                let fallback = app.render_description();
+                app.data = data;
+                if fallback != app.error.as_deref().unwrap_or("天文データを開いてください")
+                {
+                    return Err(io::Error::other("データ未読込時の状態説明を取得できません"));
+                }
+            }
+            app.show_render_info = false;
+        }
         Ok(true)
     }
     fn advance(&mut self, app: &mut App, ctx: &egui::Context) -> io::Result<bool> {
