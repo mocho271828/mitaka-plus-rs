@@ -224,6 +224,23 @@ pub(crate) fn check_deep_sky_details(app: &mut App, ctx: &egui::Context) -> std:
             "太陽系で地球の選択情報を表示できません",
         ));
     }
+    app.solar.sky_selection = Some(crate::solar::sky::Selection::Star(hip));
+    if !shows(app, &[&format!("HIP {hip}")]) {
+        return Err(std::io::Error::other(
+            "太陽系で恒星の選択情報を表示できません",
+        ));
+    }
+    app.camera_action(
+        3,
+        &serde_json::json!({"text":"Planet.Mars", "number":0, "duration":0}),
+        ctx,
+    )
+    .map_err(std::io::Error::other)?;
+    if !shows(app, &["火星", "太陽から"]) {
+        return Err(std::io::Error::other(
+            "Luaで選択した火星の情報が表示されません",
+        ));
+    }
     app.info = false;
     Ok(())
 }
