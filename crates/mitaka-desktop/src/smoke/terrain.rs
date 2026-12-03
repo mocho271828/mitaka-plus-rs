@@ -9,6 +9,10 @@ use std::{
 };
 
 pub(crate) fn write_tile(root: &Path, body: usize) -> io::Result<()> {
+    write_height(root, body, 400)
+}
+
+fn write_height(root: &Path, body: usize, height: i16) -> io::Result<()> {
     let mut tile = Vec::new();
     for f in [1_f32, (RADII_KM[body] * 1000.) as f32] {
         tile.extend(f.to_le_bytes());
@@ -23,7 +27,7 @@ pub(crate) fn write_tile(root: &Path, body: usize) -> io::Result<()> {
         tile.extend(n.to_le_bytes());
     }
     for _ in 0..25 {
-        tile.extend(400_i16.to_le_bytes());
+        tile.extend(height.to_le_bytes());
     }
     fs::write(root.join(terrain_file(body).unwrap()), tile)
 }
@@ -32,19 +36,133 @@ pub(super) fn check(app: &mut App, ctx: &egui::Context) -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path().join("data");
     fs::create_dir(&root)?;
-    for body in [10, 1] {
-        write_tile(&root, body)?;
-    }
     let original = std::mem::replace(&mut app.data.as_mut().unwrap().root, root);
+    let surfaces = std::mem::replace(
+        &mut app.solar.surfaces,
+        crate::solar::sphere::Surfaces::new(),
+    );
     let (lat, lon, mode) = (app.latitude, app.longitude, app.terrain_amplification);
-    let result = [10, 1]
-        .into_iter()
-        .try_for_each(|body| check_body(app, ctx, body));
+    let result = check_reload(app, ctx).and_then(|()| {
+        [10, 1].into_iter().try_for_each(|body| {
+            write_tile(&app.data.as_ref().unwrap().root, body)?;
+            check_body(app, ctx, body)
+        })
+    });
     app.data.as_mut().unwrap().root = original;
+    app.solar.surfaces = surfaces;
     (app.latitude, app.longitude, app.terrain_amplification) = (lat, lon, mode);
     app.motion = Default::default();
     app.surface = None;
     result
+}
+
+fn check_reload(app: &mut App, ctx: &egui::Context) -> io::Result<()> {
+    use crate::camera_control::session::Site;
+    let data = app.data.as_ref().unwrap();
+    let root = data.root.clone();
+    let jd = app.jd;
+    let body = 10;
+    app.view = View::Solar;
+    app.solar.prepare(&data.ephemeris, jd)?;
+    app.solar.approach(body)?;
+    app.solar.stop();
+    app.set_terrain_mode(Amplification::Actual)?;
+    let site = Site::ground(body, 0., 0., 0., Default::default());
+    app.motion.site = Some(site);
+    let mut eye = site;
+    eye.height = 200.;
+    eye.elevation = -90.;
+    eye.pose(
+        app.solar.body_point(body).unwrap().into(),
+        jd,
+        &mut app.solar.camera,
+    )?;
+    let mut reference = 0.;
+    let path = root.join(terrain_file(body).unwrap());
+    for (pass, sample) in [Some(0), None, Some(400), Some(800), Some(0)]
+        .into_iter()
+        .enumerate()
+    {
+        match sample {
+            None => fs::write(&path, b"invalid terrain")?,
+            Some(0) if pass > 0 => fs::remove_file(&path)?,
+            Some(0) => (),
+            Some(height) => write_height(&root, body, height)?,
+        }
+        app.execute(Command::ReloadTerrain, ctx);
+        let height = sample.unwrap_or(0);
+        let level = app.motion.site.unwrap();
+        let relief = app.surface.as_ref().map(|s| s.central_height);
+        if app.error.is_some() != sample.is_none()
+            || (level.terrain * 1000. - f64::from(height)).abs() > 1e-3
+            || level.height != 0.002
+            || app.jd != jd
+            || app.solar.selected != body
+            || relief != (height != 0).then_some(f64::from(height))
+        {
+            return Err(io::Error::other(format!(
+                "地形再読込 {height} m: 着陸地点または選択が不正です"
+            )));
+        }
+        // カメラとJDを固定したまま実キャンバスの深度を測ると、描画キャッシュの残存も分かる。
+        egui::Area::new(egui::Id::new(("reload-terrain", pass)))
+            .fixed_pos(egui::Pos2::ZERO)
+            .show(ctx, |ui| {
+                ui.set_max_size(egui::vec2(127., 95.));
+                app.canvas(ui);
+            });
+        let depth = app.solar.surfaces.depth_at(app.canvas_rect.center()) * KM_PER_AU;
+        if pass == 0 {
+            reference = depth;
+        }
+        let failed = app
+            .solar
+            .surfaces
+            .warnings()
+            .any(|w| w.contains("moon_topo.dat"));
+        if failed != sample.is_none()
+            || !depth.is_finite()
+            || (reference - depth - f64::from(height) / 1000.).abs() > 0.02
+        {
+            return Err(io::Error::other(format!(
+                "地形再読込 {height} m: 基準球面深度 {reference}, 現在 {depth} km、読込失敗 {failed}"
+            )));
+        }
+    }
+    app.motion.site = None;
+    (app.latitude, app.longitude) = (0., 0.);
+    write_tile(&root, body)?;
+    app.execute(Command::Surface, ctx);
+    let preview = app
+        .surface
+        .as_mut()
+        .ok_or_else(|| io::Error::other("月の地形プレビューがありません"))?;
+    preview.azimuth = 1.23;
+    write_height(&root, body, 600)?;
+    app.execute(Command::ReloadTerrain, ctx);
+    if app.view != View::Surface
+        || !app
+            .surface
+            .as_ref()
+            .is_some_and(|s| s.central_height == 600. && s.azimuth == 1.23)
+    {
+        return Err(io::Error::other(
+            "再読込後に表示中の地形・向きが一致しません",
+        ));
+    }
+    fs::remove_file(&path)?;
+    app.execute(Command::ReloadTerrain, ctx);
+    if app.view != View::Solar
+        || app.surface.is_some()
+        || app.jd != jd
+        || app.solar.selected != body
+        || app.solar.camera.target != app.solar.body_point(body).unwrap()
+    {
+        return Err(io::Error::other(
+            "表示中の地形を削除しても同じ基準球面に戻れません",
+        ));
+    }
+    Ok(())
 }
 
 fn check_body(app: &mut App, ctx: &egui::Context, body: usize) -> io::Result<()> {

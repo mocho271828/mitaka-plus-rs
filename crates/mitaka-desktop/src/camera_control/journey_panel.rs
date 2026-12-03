@@ -162,7 +162,21 @@ impl App {
             self.motion.journey.flight = Some(flight);
         } else {
             self.motion.free_physical = false;
-            let site = flight.destination;
+            let mut site = flight.destination;
+            // 飛行中に再読込した終点の標高は、巡航経路を変更せず到着時に反映する。
+            let terrain = self
+                .surface
+                .as_ref()
+                .filter(|s| site.at_location(s.body, s.lat, s.lon))
+                .map_or(0., |s| s.landing_height_m(RADII_KM[site.body]) / 1000.);
+            if site.terrain != terrain {
+                site.update_terrain(terrain);
+                site.pose(
+                    self.solar.body_centers()?[site.body].into(),
+                    self.jd,
+                    &mut self.solar.camera,
+                )?;
+            }
             if site.body == 3 {
                 self.latitude = site.lat;
                 self.longitude = site.lon;

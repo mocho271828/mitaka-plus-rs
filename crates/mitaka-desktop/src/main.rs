@@ -271,8 +271,9 @@ impl App {
         }
         if let Some(surface) = &mut self.surface {
             surface.set_mode(mode)?;
-            self.motion.update_ground(surface);
-            self.solar.update_ground(surface, self.jd)?;
+            let ground = camera_control::session::Site::from_surface(surface, self.horizon);
+            self.motion.update_ground(ground);
+            self.solar.update_ground(ground, self.jd)?;
         }
         self.terrain_amplification = mode;
         Ok(())
@@ -430,6 +431,10 @@ impl App {
             Command::SolarControls => {
                 self.view = View::Solar;
                 self.solar.show_controls = true;
+            }
+            Command::ReloadTerrain => {
+                self.error = self.reload_terrain().err().map(|e| e.to_string());
+                ctx.request_repaint();
             }
             Command::Surface => {
                 let Some(data) = &self.data else {

@@ -484,21 +484,19 @@ impl Solar {
         }
         Ok(true)
     }
-    pub(crate) fn update_ground(
-        &mut self,
-        ground: &crate::surface::Surface,
-        jd: f64,
-    ) -> io::Result<()> {
+    pub(crate) fn update_ground(&mut self, ground: Site, jd: f64) -> io::Result<()> {
         if let Some(mut site) = self
             .flight_site
             .filter(|s| s.at_location(ground.body, ground.lat, ground.lon))
         {
-            site.update_terrain(ground.landing_height_m(RADII_KM[ground.body]) / 1000.);
+            site.update_terrain(ground.terrain);
             if let Some(f) = &mut self.surface_flight {
                 f.update_terrain(site);
             }
-            if let Some(center) = self.body_point(site.body) {
-                site.pose(center.into(), jd, &mut self.camera)?;
+            if self.surface_flight.is_some() || self.stationary_surface() {
+                if let Some(center) = self.body_point(site.body) {
+                    site.pose(center.into(), jd, &mut self.camera)?;
+                }
             }
             self.flight_site = Some(site);
         }

@@ -142,6 +142,11 @@ impl Surfaces {
                     .filter_map(|entry| entry.warning.as_deref()),
             )
     }
+    pub(crate) fn reload_terrain(&mut self) {
+        self.begin_frame();
+        self.terrains.clear();
+        self.cache.retain(|_, (key, _, _)| key.terrain.is_none());
+    }
     pub(super) fn begin_frame(&mut self) {
         self.drawn.clear();
         self.symbols.clear();
