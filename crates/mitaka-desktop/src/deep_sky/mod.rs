@@ -171,13 +171,33 @@ impl SdssLayer {
         Ok(true)
     }
 }
+struct Nebulae {
+    index: Index<NgcRecord>,
+    faintest: f32,
+}
+
 #[derive(Default)]
 pub(crate) struct Scene {
-    ngc: Load<Index<NgcRecord>>,
+    ngc: Load<Nebulae>,
     galaxies: SdssLayer,
     quasars: SdssLayer,
 }
 impl Scene {
+    fn nebulae(&mut self, root: &Path, ctx: &egui::Context) -> Result<Option<&Nebulae>, &str> {
+        let path = root.join("ngc.dat");
+        self.ngc.get(ctx, move || {
+            let records = load_ngc(&path)?;
+            let faintest = records.iter().fold(0.0_f32, |max, n| max.max(n.magnitude));
+            Ok(Nebulae {
+                index: Index::new(records),
+                faintest,
+            })
+        })
+    }
+    pub(crate) fn ngc_magnitude_max(&mut self, root: &Path, ctx: &egui::Context) -> Option<f32> {
+        self.nebulae(root, ctx).ok().flatten().map(|n| n.faintest)
+    }
+
     fn ngc(
         &mut self,
         p: &Painter,
@@ -185,15 +205,11 @@ impl Scene {
         root: &Path,
         limit: f32,
     ) -> Result<bool, &str> {
-        let path = root.join("ngc.dat");
-        let Some(records) = self
-            .ngc
-            .get(p.ctx(), move || Ok(Index::new(load_ngc(&path)?)))?
-        else {
+        let Some(nebulae) = self.nebulae(root, p.ctx())? else {
             return Ok(false);
         };
         let stroke = Stroke::new(0.7_f32, Color32::from_rgba_unmultiplied(97, 214, 181, 204));
-        records.visible(chart.camera, |r, [x, y]| {
+        nebulae.index.visible(chart.camera, |r, [x, y]| {
             if r.magnitude != 0. && r.magnitude > limit {
                 return;
             }
@@ -266,6 +282,8 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
+
     #[test]
     fn all_display_switches_round_trip_across_lua_and_v9() {
         let mut opts = crate::layers::LayerOptions::default();
@@ -347,5 +365,53 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn settings_and_drawing_share_a_cached_ngc_maximum() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("ngc.dat");
+        let mut record = [0; 21];
+        record[..2].copy_from_slice(&101i16.to_le_bytes());
+        record[16..20].copy_from_slice(&18f32.to_le_bytes());
+        std::fs::write(&file, record).unwrap();
+        let mut scene = Scene::default();
+        let ctx = egui::Context::default();
+        let until = Instant::now() + Duration::from_secs(10);
+        while scene.ngc_magnitude_max(root.path(), &ctx).is_none() {
+            assert!(Instant::now() < until);
+            std::thread::yield_now();
+        }
+        std::fs::write(&file, b"truncated row").unwrap();
+        assert_eq!(scene.ngc_magnitude_max(root.path(), &ctx), Some(18.));
+        let mut next = Scene::default();
+        assert_eq!(next.ngc_magnitude_max(root.path(), &ctx), None);
+        while matches!(next.ngc, Load::Loading(_)) {
+            assert!(Instant::now() < until);
+            assert_eq!(next.ngc_magnitude_max(root.path(), &ctx), None);
+            std::thread::yield_now();
+        }
+        assert!(matches!(next.ngc, Load::Failed(_)));
+    }
+    #[test]
+    #[ignore = "MITAKA_DATA_ROOT に旧版の NGC/IC カタログを指定する"]
+    fn reference_magnitude_range_includes_ic_2870() {
+        let root = std::path::PathBuf::from(std::env::var_os("MITAKA_DATA_ROOT").unwrap());
+        let records = load_ngc(&root.join("ngc.dat")).unwrap();
+        assert_eq!(records.len(), 10_213);
+        assert_eq!(records.iter().filter(|n| n.magnitude > 16.).count(), 9);
+        let object = records
+            .iter()
+            .find(|n| !n.is_ngc && n.number == 2870)
+            .unwrap();
+        assert_eq!(object.magnitude, 18.);
+        let sky = crate::catalog::SkyData::open(&root).unwrap();
+        let ctx = egui::Context::default();
+        let until = Instant::now() + Duration::from_secs(10);
+        while sky.magnitude_max(&ctx) < object.magnitude {
+            assert!(Instant::now() < until);
+            std::thread::yield_now();
+        }
+        assert_eq!(sky.magnitude_max(&ctx), 18.);
     }
 }
