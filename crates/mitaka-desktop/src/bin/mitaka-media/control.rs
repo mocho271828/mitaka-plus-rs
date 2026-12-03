@@ -14,6 +14,7 @@ struct Inner {
     ready: u8,
     queue: VecDeque<String>,
     reported: bool,
+    failure: Option<&'static str>,
 }
 impl Control {
     pub fn new(frames: Option<crate::frames::Frames>) -> Self {
@@ -24,6 +25,9 @@ impl Control {
     }
     pub fn native(&self, v: &Value) -> Result<Value, &'static str> {
         let mut c = self.state.lock().map_err(|_| "control lock")?;
+        if let Some(reason) = c.failure {
+            return Err(reason);
+        }
         let op = v["op"].as_str().ok_or("missing operation")?;
         let range = c.duration.and_then(|dur| self.frames?.verified(dur));
         if op != "status" {
@@ -87,15 +91,50 @@ impl Control {
             .and_then(|n| n.parse::<u8>().ok())
             .filter(|v| *v <= 4)
             .ok_or("invalid readiness")?;
+        // HTMLMediaElementの標準エラーコードを親の表示用に訳す。readyState=0だけでは失敗としない。
+        let failure = match fields.next() {
+            Some("0") => None,
+            Some("1") => Some("再生できません: 読み込みが中断されました"),
+            Some("2") => Some("再生できません: メディアの読み取りに失敗しました"),
+            Some("3") => Some("再生できません: メディアをデコードできません"),
+            Some("4") => Some("再生できません: 形式またはコーデックが未対応です"),
+            _ => return Err("invalid media error code"),
+        };
         if fields.next().is_some() {
             return Err("unexpected report");
         }
         let mut c = self.state.lock().map_err(|_| "control lock")?;
+        if let Some(reason) = failure {
+            c.failure = Some(reason);
+            c.queue.clear();
+            return Ok(String::new());
+        }
         c.seconds = elapsed;
         c.duration = (duration >= 0.).then_some(duration);
         c.playing = playing;
         c.ready = ready;
         c.reported = true;
         Ok(c.queue.pop_front().unwrap_or_default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn decoder_failure_belongs_to_the_selected_player() {
+        let old = Control::new(None);
+        let status = json!({"op":"status"});
+        old.sync("0 -1 0 0 0").unwrap();
+        assert_eq!(old.native(&status).unwrap()["ready"], 0);
+        old.sync("0 -1 0 0 3").unwrap();
+        assert_eq!(
+            old.native(&status).unwrap_err(),
+            "再生できません: メディアをデコードできません"
+        );
+        let next = Control::new(None);
+        next.sync("1 6 1 4 0").unwrap();
+        old.sync("0 -1 0 0 4").unwrap();
+        assert_eq!(next.native(&status).unwrap()["playing"], true);
     }
 }

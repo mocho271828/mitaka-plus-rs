@@ -10,11 +10,12 @@ mod web {
         let duration = e.duration();
         let t = e.current_time();
         let state = format!(
-            "{} {} {} {}",
+            "{} {} {} {} {}",
             if t.is_finite() { t } else { 0. },
             if duration.is_finite() { duration } else { -1. },
             u8::from(!e.paused() && !e.ended()),
-            e.ready_state()
+            e.ready_state(),
+            e.error().map_or(0, |error| error.code())
         );
         let init = RequestInit::new();
         init.set_method("POST");
