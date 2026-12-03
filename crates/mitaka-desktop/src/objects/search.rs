@@ -2,7 +2,7 @@
 use super::{
     catalog::{Catalog, SearchRows},
     display::Catalogs,
-    Kind,
+    Action, Kind,
 };
 use eframe::egui;
 use std::{
@@ -64,6 +64,7 @@ impl Drop for Job {
 #[derive(Default)]
 pub(super) struct Search {
     offset: usize,
+    highlighted: Option<Reference>,
     page: Option<Page>,
     job: Option<Job>,
 }
@@ -72,6 +73,7 @@ impl Search {
         *self = Self::default();
     }
     fn move_page(&mut self, offset: usize) {
+        self.highlighted = None;
         self.offset = offset;
         self.page = None;
         self.job = None;
@@ -83,8 +85,7 @@ impl Search {
         scope: Option<Kind>,
         sky: &crate::catalog::SkyData,
         cache: &mut Catalogs,
-        selected: Option<Reference>,
-    ) -> Option<(Kind, usize, Rc<Catalog>)> {
+    ) -> Option<(Kind, usize, Rc<Catalog>, Action)> {
         if ui
             .add(egui::TextEdit::singleline(query).hint_text("名称・HIP番号・カタログ番号"))
             .changed()
@@ -174,7 +175,6 @@ impl Search {
             self.move_page(next);
             return None;
         }
-        let mut result = None;
         let height = ui.text_style_height(&egui::TextStyle::Body) + 4.;
         egui::ScrollArea::vertical()
             .id_salt(("catalog-page", self.offset))
@@ -183,15 +183,28 @@ impl Search {
                 for &(kind, i) in &page.rows[range] {
                     if let Some((_, c)) = loaded.iter().find(|(k, _)| *k == kind) {
                         if ui
-                            .selectable_label(selected == Some((kind, i)), c.title(i))
+                            .selectable_label(self.highlighted == Some((kind, i)), c.title(i))
                             .clicked()
                         {
-                            result = Some((kind, i, c.clone()));
+                            self.highlighted = Some((kind, i));
                         }
                     }
                 }
             });
-        result
+        let (kind, i) = self.highlighted?;
+        let catalog = loaded.iter().find(|(k, _)| *k == kind)?.1.clone();
+        ui.horizontal(|ui| {
+            let select = ui.button("選択").clicked();
+            let center = ui.button("選択して中央に表示").clicked();
+            if center {
+                Some((kind, i, catalog, Action::Center))
+            } else if select {
+                Some((kind, i, catalog, Action::Select))
+            } else {
+                None
+            }
+        })
+        .inner
     }
 }
 
@@ -343,6 +356,7 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let mut search = Search {
             offset: PAGE_SIZE,
+            highlighted: Some((Kind::Stars, 0)),
             page: None,
             job: Some(Job {
                 rx,
@@ -353,6 +367,7 @@ mod tests {
         search.reset();
         assert!(stop.load(Ordering::Relaxed) && search.page.is_none() && search.job.is_none());
         assert_eq!(search.offset, 0);
+        assert_eq!(search.highlighted, None);
     }
 
     #[test]
