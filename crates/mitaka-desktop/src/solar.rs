@@ -259,6 +259,7 @@ impl SolarCamera {
     }
 }
 struct Flight {
+    body: usize,
     start: Instant,
     source: SolarCamera,
     duration: f64,
@@ -564,10 +565,32 @@ impl Solar {
     pub fn start_flight(&mut self) {
         self.stop();
         self.flight = Some(Flight {
+            body: self.selected,
             start: Instant::now(),
             source: self.camera,
             duration: 3.,
         });
+    }
+    fn tick_body_camera(&mut self, now: Instant) {
+        let Some(scene) = &self.scene else { return };
+        if let Some(flight) = &self.flight {
+            let dest = scene.bodies[flight.body];
+            let time = (now.duration_since(flight.start).as_secs_f64() / flight.duration).min(1.);
+            let f = (1. - (time * std::f64::consts::PI).cos()) * 0.5;
+            self.camera.target = plus(scale(flight.source.target, 1. - f), scale(dest, f));
+            let end = RADII_KM[flight.body] / KM_PER_AU * 9.;
+            self.camera.distance = ((1. - f) * flight.source.distance.ln() + f * end.ln()).exp();
+            if time >= 1. {
+                self.tracking = if self.selected == flight.body {
+                    Tracking::Body
+                } else {
+                    Tracking::None
+                };
+                self.flight = None;
+            }
+        } else if self.tracking == Tracking::Body {
+            self.camera.target = scene.bodies[self.selected];
+        }
     }
     pub fn stop(&mut self) {
         self.tracking = Tracking::None;
@@ -736,26 +759,14 @@ impl Solar {
             ui.ctx().request_repaint();
         }
         self.keep_earth_moon_camera_outside_bodies();
+        self.tick_body_camera(Instant::now());
+        if self.flight.is_some() {
+            ui.ctx().request_repaint();
+        }
         let scene = self
             .scene
             .as_ref()
             .expect("current dates are loaded before use");
-        let dest = scene.bodies[self.selected];
-        if let Some(flight) = &self.flight {
-            let time = (flight.start.elapsed().as_secs_f64() / flight.duration).min(1.);
-            let f = (1. - (time * std::f64::consts::PI).cos()) * 0.5;
-            self.camera.target = plus(scale(flight.source.target, 1. - f), scale(dest, f));
-            let end = RADII_KM[self.selected] / KM_PER_AU * 9.;
-            self.camera.distance = ((1. - f) * flight.source.distance.ln() + f * end.ln()).exp();
-            if time >= 1. {
-                self.flight = None;
-                self.tracking = Tracking::Body;
-            } else {
-                ui.ctx().request_repaint();
-            }
-        } else if self.tracking == Tracking::Body {
-            self.camera.target = dest;
-        }
         self.sky_background.paint(
             &painter,
             rect,
@@ -1049,6 +1060,40 @@ mod tests {
         }
         assert_eq!(solar.selected, 4);
         assert_eq!(solar.sky_selection, None);
+    }
+
+    #[test]
+    fn flight_keeps_its_destination_when_the_browser_selection_changes() {
+        let mut bodies = [[0.; 3]; 11];
+        bodies[4] = [4., 0., 0.];
+        bodies[10] = [0., 2., 0.];
+        let mut solar = Solar {
+            scene: Some(Scene {
+                jd: crate::J2000,
+                bodies,
+                orbits: vec![],
+                jupiter_casters: vec![],
+                eclipse_warnings: vec![],
+                satellite_positions_checked: true,
+            }),
+            selected: 10,
+            ..Default::default()
+        };
+        solar.start_flight();
+        let start = solar.flight.as_ref().unwrap().start;
+        solar.selected = 4;
+        solar.tick_body_camera(start + std::time::Duration::from_millis(1500));
+        assert!(solar.flying());
+        assert_eq!(solar.camera.target[0], 0.);
+        assert!((solar.camera.target[1] - 1.).abs() < 1e-12);
+        solar.tick_body_camera(start + std::time::Duration::from_secs(3));
+        assert!(!solar.flying());
+        assert_eq!(solar.camera.target, bodies[10]);
+        let distance = RADII_KM[10] / KM_PER_AU * 9.;
+        assert!((solar.camera.distance - distance).abs() < 1e-12);
+        solar.tick_body_camera(start + std::time::Duration::from_secs(4));
+        assert_eq!(solar.camera.target, bodies[10]);
+        assert_eq!(solar.selected, 4);
     }
 
     #[test]
