@@ -302,10 +302,10 @@ impl App {
                 dest = (9. * r).clamp(5e-6, 648000. / std::f64::consts::PI * 1e40);
             }
             if let Object::Body(id) = object {
-                self.solar.selected = id;
+                self.solar.set_selected_body(id);
             }
             if let Object::Place(p) = object {
-                self.solar.selected = p.body;
+                self.solar.set_selected_body(p.body);
                 if p.body == 3 {
                     self.latitude = p.lat;
                     self.longitude = p.lon;
@@ -314,6 +314,7 @@ impl App {
             }
             if let Object::Hip(id) = object {
                 self.objects.clear_chart_details();
+                self.solar.sky_selection = Some(crate::solar::sky::Selection::Star(id));
                 self.selected = Some(id);
             }
         }
