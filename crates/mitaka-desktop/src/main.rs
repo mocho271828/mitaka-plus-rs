@@ -34,7 +34,7 @@ use crate::{
     commands::{Command, Menus},
     projection::{Camera, View},
 };
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Timelike, Utc};
 use eframe::egui::{self, Color32, Key};
 use mitaka_core::astronomy::ObservationFrame;
 use std::{env, error::Error, ffi::OsString, path::PathBuf};
@@ -43,15 +43,33 @@ type AppError = Box<dyn Error + Send + Sync>;
 const J2000: f64 = 2451545.;
 const UNIX_EPOCH_JD: f64 = 2440587.5;
 fn utc_date(jd: f64) -> Option<DateTime<Utc>> {
-    // 秒表示の丸めは同じ暦日内に収める。月末の23:59:59.75を翌月と表示しない。
     let days = jd - UNIX_EPOCH_JD;
     let midnight = days.floor();
-    let seconds = ((days - midnight) * 86400.).round().min(86399.);
-    DateTime::from_timestamp((midnight * 86400. + seconds) as i64, 0)
+    let micros = ((days - midnight) * 86_400_000_000.).round() as i64;
+    // JDの浮動小数点変換でミリ秒境界の両側に残る誤差を取り除く。
+    let millis = ((micros + 500) / 1000) * 1000;
+    let tolerance = ((jd.next_up() - jd) * 43_200_000_000.).ceil() as i64;
+    let micros = if (millis - micros).abs() <= tolerance {
+        millis
+    } else {
+        micros
+    };
+    DateTime::from_timestamp_micros(midnight as i64 * 86_400_000_000 + micros.min(86_399_999_999))
+}
+fn calendar_text(date: DateTime<Utc>) -> String {
+    let text = date.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 fn parse_utc(text: &str) -> Option<f64> {
-    let date = NaiveDateTime::parse_from_str(text.trim(), "%Y-%m-%d %H:%M:%S").ok()?;
-    Some(UNIX_EPOCH_JD + date.and_utc().timestamp() as f64 / 86400.)
+    let date = NaiveDateTime::parse_from_str(text.trim(), "%Y-%m-%d %H:%M:%S%.f").ok()?;
+    if date.nanosecond() >= 1_000_000_000 {
+        return None;
+    }
+    let stamp = date.and_utc();
+    Some(
+        UNIX_EPOCH_JD
+            + (stamp.timestamp() as f64 + stamp.timestamp_subsec_nanos() as f64 / 1e9) / 86400.,
+    )
 }
 
 fn update_observation_date(
@@ -66,7 +84,7 @@ fn update_observation_date(
         return Err("日時がCF96暦表の有効範囲外です");
     }
     let date = utc_date(requested).ok_or("日時の範囲外です")?;
-    *utc = date.format("%Y-%m-%d %H:%M:%S").to_string();
+    *utc = calendar_text(date);
     *jd = requested;
     Ok(())
 }
@@ -221,7 +239,7 @@ impl App {
             search_message: String::new(),
             error,
             jd_input: format!("{jd:.6}"),
-            utc: utc.format("%Y-%m-%d %H:%M:%S").to_string(),
+            utc: calendar_text(utc),
             smoke,
         };
         app.restore_preferences();
@@ -949,6 +967,18 @@ impl eframe::App for App {
             .frame(egui::Frame::NONE.fill(Color32::from_rgb(6, 11, 18)))
             .show(ctx, |ui| {
                 self.canvas(ui);
+                if self.playback.show
+                    && self.data.is_some()
+                    && matches!(self.view, View::Horizon | View::Solar | View::Surface)
+                {
+                    ui.painter().text(
+                        self.canvas_rect.left_top() + egui::vec2(12., 10.),
+                        egui::Align2::LEFT_TOP,
+                        format!("JD {:.5}", self.jd),
+                        egui::FontId::proportional(11.),
+                        Color32::LIGHT_GRAY,
+                    );
+                }
                 ui.layer_id()
             })
             .inner;
@@ -959,11 +989,20 @@ impl eframe::App for App {
                 .anchor(egui::Align2::LEFT_BOTTOM, [8., -8.])
                 .interactable(false)
                 .show(ctx, |ui| {
-                    if let Some(date) = utc_date(self.jd) {
+                    let offset = self.playback.offset;
+                    if let Some(date) = utc_date(self.jd + f64::from(offset) / 1440.) {
+                        let sign = if offset < 0 { '−' } else { '+' };
+                        let magnitude = offset.unsigned_abs();
                         ui.label(
-                            egui::RichText::new(date.format("%Y-%m-%d %H:%M:%S UTC").to_string())
-                                .background_color(Color32::BLACK)
-                                .color(Color32::WHITE),
+                            egui::RichText::new(format!(
+                                "JD {:.6} · {} UTC{sign}{:02}:{:02}",
+                                self.jd,
+                                date.format("%Y-%m-%d %H:%M"),
+                                magnitude / 60,
+                                magnitude % 60
+                            ))
+                            .background_color(Color32::BLACK)
+                            .color(Color32::WHITE),
                         );
                     }
                 });
@@ -1076,6 +1115,22 @@ mod tests {
             "1970-01-01T00:00:00+00:00"
         );
         assert_eq!(parse_utc("2001-02-29 12:00:00"), None);
+    }
+    #[test]
+    fn fixed_offset_calendar_keeps_fractional_seconds_across_midnight() {
+        let utc = parse_utc("2024-01-01 18:00:00.75").unwrap();
+        for (offset, text) in [
+            (540, "2024-01-02 03:00:00.75"),
+            (-300, "2024-01-01 13:00:00.75"),
+        ] {
+            let days = f64::from(offset) / 1440.;
+            let jd = parse_utc(text).unwrap() - days;
+            assert!((jd - 2460311.25000868).abs() < 1e-9);
+            assert!((jd - utc).abs() < 1e-9);
+            assert_eq!(calendar_text(utc_date(jd + days).unwrap()), text);
+        }
+        assert!(parse_utc("2024-02-30 04:03:02.123").is_none());
+        assert!(parse_utc("2024-01-01 23:59:60").is_none());
     }
     #[test]
     fn next_day_preserves_the_last_renderable_date() {

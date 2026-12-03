@@ -67,6 +67,7 @@ pub(super) struct Playback {
     pub seconds: u32,
     pub offset: i32,
     month: Option<NaiveDate>,
+    local_entry: Option<String>,
 }
 impl Default for Playback {
     fn default() -> Self {
@@ -83,6 +84,7 @@ impl Default for Playback {
             seconds: 3600,
             offset: 0,
             month: None,
+            local_entry: None,
         }
     }
 }
@@ -225,6 +227,13 @@ fn stepped(
 }
 
 impl App {
+    pub(super) fn apply_local_date(&mut self, text: &str) -> Result<(), String> {
+        let local = super::parse_utc(text).ok_or("年月日と時分秒を入力してください（小数秒可）")?;
+        self.apply_date(local - f64::from(self.playback.offset) / 1440.)?;
+        self.playback.stop();
+        self.playback.local_entry = None;
+        Ok(())
+    }
     pub(super) fn apply_date(&mut self, jd: f64) -> Result<(), String> {
         super::update_observation_date(
             &mut self.jd,
@@ -475,6 +484,24 @@ impl App {
             let Some(local) = utc_date(self.jd + offset) else {
                 return;
             };
+            ui.horizontal(|ui| {
+                ui.label("固定時差での日時");
+                let mut input = self
+                    .playback
+                    .local_entry
+                    .clone()
+                    .unwrap_or_else(|| super::calendar_text(local));
+                let entry = ui.text_edit_singleline(&mut input);
+                if entry.changed() {
+                    self.playback.local_entry = Some(input.clone());
+                }
+                let enter = entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if ui.button("現地日時を適用").clicked() || enter {
+                    if let Err(message) = self.apply_local_date(&input) {
+                        self.error = Some(message);
+                    }
+                }
+            });
             let month = self
                 .playback
                 .month
@@ -505,6 +532,7 @@ impl App {
                         {
                             let days = (date - local.date_naive()).num_days();
                             self.set_date(self.jd + days as f64);
+                            self.playback.local_entry = None;
                         }
                     } else {
                         ui.label("");
